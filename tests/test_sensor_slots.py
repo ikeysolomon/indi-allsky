@@ -575,17 +575,18 @@ def test_ajax_save_uses_validated_values_and_preserves_omitted_slots(sensor_form
                                     'G_CLASSNAME': 'kernel_temp_sensor_ds18x20_w1', 'G_LABEL': 'Roof'}
 
 
-def render_sensor_editor(sensor_form, settings=None):
+def render_sensor_editor(sensor_form, settings=None, extra=''):
     from jinja2 import Environment
 
     form = sensor_form(data=form_data(**(settings or {})))
     form.sensor_letters = sensor_slots.SENSOR_LETTERS
+    form.sensor_defaults = sensor_slots.SENSOR_DEFAULTS
     form.sensor_counts = {'kernel_temp_sensor_ds18x20_w1': 1, 'sensor_data_generator': 7}
     template = (ROOT / 'indi_allsky/flask/templates/config/sensors.html').read_text(encoding='utf-8')
     template = template.split('        <!-- Online Weather APIs Card -->')[0]
     rendered = Environment(autoescape=True).from_string(template).render(form_config=form)
     script = (ROOT / 'indi_allsky/flask/static/js/sensor-slots.js').read_text(encoding='utf-8')
-    return '<html><body>' + rendered + '</div></div><script>' + script + '</script></body></html>'
+    return '<html><body>' + rendered + '</div></div>' + extra + '<script>' + script + '</script></body></html>'
 
 
 def test_editor_renders_only_configured_cards_and_preserves_keys(sensor_form):
@@ -596,7 +597,7 @@ def test_editor_renders_only_configured_cards_and_preserves_keys(sensor_form):
     assert 'value="Sensor Z"' in html
 
 
-def test_editor_add_remove_and_readd_preserve_sensor_identity(sensor_form):
+def test_editor_add_remove_and_readd_reset_submitted_values(sensor_form):
     playwright = pytest.importorskip('playwright.sync_api')
     with playwright.sync_playwright() as driver:
         try:
@@ -609,28 +610,115 @@ def test_editor_add_remove_and_readd_preserve_sensor_identity(sensor_form):
             card_a = page.locator('[data-sensor-slot="A"]')
             card_b = page.locator('[data-sensor-slot="B"]')
             card_c = page.locator('[data-sensor-slot="C"]')
+            card_d = page.locator('[data-sensor-slot="D"]')
 
             page.locator('#add-sensor-slot').click()
             assert card_a.is_visible() and card_c.is_visible()
             card_a.locator('#TEMP_SENSOR__A_LABEL').fill('Roof')
+            card_a.locator('#TEMP_SENSOR__A_PIN_1').fill('D12')
             card_a.locator('#TEMP_SENSOR__A_CLASSNAME').select_option('sensor_data_generator')
             assert card_a.locator('#TEMP_SENSOR__A_USER_VAR_SLOT').input_value() == 'sensor_user_10'
 
+            # B starts inside A's seven readings (10-16), so selecting a driver moves it past them.
             page.locator('#add-sensor-slot').click()
             card_b.locator('#TEMP_SENSOR__B_USER_VAR_SLOT').select_option('sensor_user_10')
             card_b.locator('#TEMP_SENSOR__B_CLASSNAME').select_option('kernel_temp_sensor_ds18x20_w1')
             assert card_b.locator('#TEMP_SENSOR__B_USER_VAR_SLOT').input_value() == 'sensor_user_17'
 
+            page.evaluate('''() => {
+                const error = document.getElementById('TEMP_SENSOR__A_LABEL-error');
+                error.textContent = 'Old error';
+                error.style.display = '';
+                document.getElementById('TEMP_SENSOR__A_LABEL').classList.add('tw:input-error');
+            }''')
             card_a.locator('[data-remove-sensor]').click()
             assert not card_a.is_visible()
-            assert card_a.locator('#TEMP_SENSOR__A_CLASSNAME').input_value() == ''
             assert card_b.is_visible() and card_c.is_visible()
+            defaults = sensor_slots.SENSOR_DEFAULTS['A']
+            for field, value in defaults.items():
+                assert card_a.locator('#TEMP_SENSOR__A_' + field).input_value() == value
+            assert page.evaluate("document.getElementById('TEMP_SENSOR__A_LABEL-error').style.display") == 'none'
+            assert 'tw:input-error' not in card_a.locator('#TEMP_SENSOR__A_LABEL').get_attribute('class')
 
             page.locator('#add-sensor-slot').click()
             assert card_a.is_visible()
-            assert card_a.locator('#TEMP_SENSOR__A_CLASSNAME').input_value() == ''
-            assert card_a.locator('#TEMP_SENSOR__A_LABEL').input_value() == 'Roof'
+            assert card_a.locator('#TEMP_SENSOR__A_LABEL').input_value() == 'Sensor A'
+            assert card_a.locator('#TEMP_SENSOR__A_PIN_1').input_value() == 'D5'
+            card_a.locator('#TEMP_SENSOR__A_CLASSNAME').select_option('sensor_data_generator')
             assert card_a.locator('#TEMP_SENSOR__A_USER_VAR_SLOT').input_value() == 'sensor_user_10'
+
+            # D keeps its default start when its seven readings (40-46) are free.
+            page.locator('#add-sensor-slot').click()
+            card_d.locator('#TEMP_SENSOR__D_CLASSNAME').select_option('sensor_data_generator')
+            assert card_d.locator('#TEMP_SENSOR__D_USER_VAR_SLOT').input_value() == 'sensor_user_40'
+
+            # A driver without a valid reading count leaves the slot for server validation to report.
+            unknown = page.evaluate('''() => [...document.getElementById('TEMP_SENSOR__D_CLASSNAME').options]
+                .map(option => option.value)
+                .find(value => value && !['kernel_temp_sensor_ds18x20_w1', 'sensor_data_generator'].includes(value))''')
+            card_d.locator('#TEMP_SENSOR__D_CLASSNAME').select_option(unknown)
+            assert card_d.locator('#TEMP_SENSOR__D_USER_VAR_SLOT').input_value() == 'sensor_user_40'
+            assert 'Not enough' not in page.locator('#sensor-slot-status').text_content()
+            card_d.locator('[data-remove-sensor]').click()
+
+            submitted = page.evaluate('''() => Object.fromEntries([...document.querySelectorAll('[id^="TEMP_SENSOR__"]')]
+                .filter(field => field.matches('input:not([type="checkbox"]), select'))
+                .map(field => [field.id, field.value]))''')
+            assert submitted['TEMP_SENSOR__D_CLASSNAME'] == ''
+            assert submitted['TEMP_SENSOR__D_USER_VAR_SLOT'] == 'sensor_user_40'
+            form = sensor_form(data={**form_data(), **submitted})
+            assert form.validate_sensors(), form.errors
+        finally:
+            browser.close()
+
+
+def test_removing_sensor_releases_chart_sources(sensor_form):
+    playwright = pytest.importorskip('playwright.sync_api')
+    options = ('<option value="kpindex">K-Index</option>'
+               '<option value="sensor_user_0">(0) User Slot - Camera Temp</option>'
+               '<option value="sensor_user_12">(12) Generator - Roof - Humidity</option>'
+               '<option value="sensor_user_17">(17) DS18x20 - Shed - Temp</option>')
+    charts = ''.join(
+        f'<select id="CHARTS__CUSTOM_SLOT_{chart}">{options}</select>'
+        f'<div id="CHARTS__CUSTOM_SLOT_{chart}-error" style="display: none;"></div>'
+        for chart in (1, 2, 3))
+    html = render_sensor_editor(sensor_form, {'A_CLASSNAME': 'sensor_data_generator', 'A_LABEL': 'Roof',
+                                              'B_CLASSNAME': 'kernel_temp_sensor_ds18x20_w1',
+                                              'B_USER_VAR_SLOT': 'sensor_user_17'}, charts)
+    with playwright.sync_playwright() as driver:
+        try:
+            browser = driver.chromium.launch(channel='msedge', headless=True)
+        except playwright.Error:
+            pytest.skip('No Microsoft Edge available for sensor editor checks')
+        try:
+            page = browser.new_page()
+            page.set_content(html)
+            page.locator('#CHARTS__CUSTOM_SLOT_1').select_option('sensor_user_12')
+            page.locator('#CHARTS__CUSTOM_SLOT_2').select_option('sensor_user_17')
+            page.locator('#CHARTS__CUSTOM_SLOT_3').select_option('sensor_user_12')
+
+            # A's seven readings are 10-16, so charts on slot 12 are affected and slot 17 (B) is not.
+            page.locator('[data-sensor-slot="A"] [data-remove-sensor]').click()
+            status = page.locator('#sensor-slot-status').text_content()
+            assert 'Chart slots 1, 3 were using its readings and now use the camera temperature' in status
+            assert page.locator('#CHARTS__CUSTOM_SLOT_1-error').is_visible()
+            assert 'Sensor A was removed; switched to (0) User Slot - Camera Temp' in \
+                page.locator('#CHARTS__CUSTOM_SLOT_1-error').text_content()
+            assert not page.locator('#CHARTS__CUSTOM_SLOT_2-error').is_visible()
+            assert page.locator('#CHARTS__CUSTOM_SLOT_1 option[value="sensor_user_12"]').text_content() == 'User Slot 12'
+            assert 'Shed' in page.locator('#CHARTS__CUSTOM_SLOT_2 option[value="sensor_user_17"]').text_content()
+            assert page.locator('#CHARTS__CUSTOM_SLOT_1').input_value() == 'sensor_user_0'
+            assert page.locator('#CHARTS__CUSTOM_SLOT_3').input_value() == 'sensor_user_0'
+            assert page.locator('#CHARTS__CUSTOM_SLOT_2').input_value() == 'sensor_user_17'
+
+            page.locator('#CHARTS__CUSTOM_SLOT_1').select_option('kpindex')
+            assert not page.locator('#CHARTS__CUSTOM_SLOT_1-error').is_visible()
+
+            page.locator('[data-sensor-slot="B"] [data-remove-sensor]').click()
+            assert 'Chart slot 2 was using its readings and now uses the camera temperature' in \
+                page.locator('#sensor-slot-status').text_content()
+            assert page.locator('#CHARTS__CUSTOM_SLOT_2').input_value() == 'sensor_user_0'
+            assert page.locator('#CHARTS__CUSTOM_SLOT_1').input_value() == 'kpindex'
         finally:
             browser.close()
 

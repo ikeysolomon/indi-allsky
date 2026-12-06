@@ -6,7 +6,57 @@
     const add = document.getElementById('add-sensor-slot');
     const status = document.getElementById('sensor-slot-status');
     const counts = JSON.parse(list.dataset.sensorCounts);
+    const defaults = JSON.parse(list.dataset.sensorDefaults);
     const sensorField = (card, name) => card.querySelector('[id="TEMP_SENSOR__' + card.dataset.sensorSlot + '_' + name + '"]');
+    // Removed cards are still submitted, so restore the letter defaults instead of keeping the old device's values.
+    const resetSensorCard = card => {
+        Object.entries(defaults[card.dataset.sensorSlot]).forEach(([name, value]) => {
+            const field = sensorField(card, name);
+            if (!field) return;
+            field.value = value;
+            field.classList.remove('tw:input-error', 'tw:select-error', 'tw:toggle-error', 'is-invalid');
+        });
+        card.querySelectorAll('[id^="TEMP_SENSOR__"][id$="-error"]').forEach(error => {
+            error.textContent = '';
+            error.style.display = 'none';
+        });
+        card.querySelectorAll('.allsky-dyn-error').forEach(error => error.remove());
+    };
+    const chartSelects = [...document.querySelectorAll('select[id^="CHARTS__CUSTOM_SLOT_"]')];
+    // Camera temperature always exists and is never an A-Z device reading slot.
+    const fallbackChartSource = 'sensor_user_0';
+    // Chart slots cannot be cleared, so drop the removed device's names and move its charts to the fallback source.
+    const releaseChartSources = card => {
+        const start = Number(sensorField(card, 'USER_VAR_SLOT').value.replace('sensor_user_', ''));
+        const count = counts[sensorField(card, 'CLASSNAME').value];
+        if (!Number.isInteger(start) || !Number.isInteger(count) || count < 1) return [];
+        const sources = new Set(Array.from({length: count}, (_, offset) => 'sensor_user_' + (start + offset)));
+        const affected = [];
+        chartSelects.forEach(select => {
+            [...select.options].filter(option => sources.has(option.value)).forEach(option => {
+                option.textContent = 'User Slot ' + option.value.replace('sensor_user_', '');
+            });
+            if (!sources.has(select.value)) return;
+            const fallback = [...select.options].find(option => option.value === fallbackChartSource) ||
+                [...select.options].find(option => !sources.has(option.value));
+            if (!fallback) return;
+            select.value = fallback.value;
+            select.dispatchEvent(new Event('change', {bubbles: true}));
+            const chart = select.id.replace('CHARTS__CUSTOM_SLOT_', '');
+            affected.push(chart);
+            const hint = document.getElementById(select.id + '-error');
+            if (hint) {
+                hint.textContent = 'Sensor ' + card.dataset.sensorSlot + ' was removed; switched to ' +
+                    fallback.textContent.trim() + '. Choose another source if needed.';
+                hint.style.display = 'block';
+                select.addEventListener('change', () => {
+                    hint.textContent = '';
+                    hint.style.display = 'none';
+                }, {once: true});
+            }
+        });
+        return affected;
+    };
     const updateAddButton = () => {
         add.disabled = cards.every(card => !card.hidden);
         add.textContent = add.disabled ? 'All 26 sensor slots added' : 'Add sensor';
@@ -46,17 +96,22 @@
         if (!remove) return;
         event.stopPropagation();
         const card = remove.closest('[data-sensor-slot]');
-        const classname = sensorField(card, 'CLASSNAME');
-        classname.value = '';
-        classname.dispatchEvent(new Event('change', {bubbles: true}));
+        const charts = releaseChartSources(card);
+        resetSensorCard(card);
+        sensorField(card, 'CLASSNAME').dispatchEvent(new Event('change', {bubbles: true}));
         card.hidden = true;
-        status.textContent = 'Sensor ' + card.dataset.sensorSlot + ' removed. Save to apply the change.';
+        status.textContent = 'Sensor ' + card.dataset.sensorSlot + ' removed. Save to apply the change.' +
+            (charts.length ? ' Chart slot' + (charts.length > 1 ? 's ' : ' ') + charts.join(', ') +
+                (charts.length > 1 ? ' were' : ' was') + ' using its readings and now use' + (charts.length > 1 ? '' : 's') +
+                ' the camera temperature; review on the Admin tab.' : '');
         updateAddButton();
         add.focus();
     }
     function assignReadingSlotForDriver(event) {
         const card = event.target.closest('[data-sensor-slot]');
         if (!card || event.target !== sensorField(card, 'CLASSNAME') || !event.target.value) return;
+        // Drivers with invalid metadata have no count; the server reports that error on save.
+        if (!Number.isInteger(counts[event.target.value])) return;
         const slot = findAvailableReadingSlot(card, counts[event.target.value]);
         if (slot) {
             sensorField(card, 'USER_VAR_SLOT').value = slot;

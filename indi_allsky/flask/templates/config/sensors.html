@@ -18,7 +18,7 @@
                 <button type="button" id="add-sensor-slot" class="tw:btn tw:btn-primary tw:btn-sm tw:self-start">Add sensor</button>
                 <p class="tw:text-xs tw:text-base-content/60" id="sensor-slot-status" role="status">Up to 26 sensors can be configured. New sensors are assigned the next available letter, A through Z. Changes take effect when saved.</p>
                 <!-- Configured sensor probes -->
-                <div class="tw:flex tw:flex-col tw:gap-3" id="sensor-slot-list" data-sensor-counts='{{ form_config.sensor_counts | tojson }}'>
+                <div class="tw:flex tw:flex-col tw:gap-3" id="sensor-slot-list" data-sensor-counts='{{ form_config.sensor_counts | tojson }}' data-sensor-defaults='{{ form_config.sensor_defaults | tojson }}'>
                     {% for letter in form_config.sensor_letters %}
                     <div class="tw:collapse tw:collapse-arrow tw:bg-base-100 tw:border tw:border-base-300 tw:rounded-[var(--radius-box)] shadow-xs" data-sensor-slot="{{ letter }}" {% if not form_config['TEMP_SENSOR__' + letter + '_CLASSNAME'].data %}hidden{% endif %}>
                         <input type="checkbox" />

@@ -49,7 +49,9 @@ def config_endpoint(monkeypatch, tmp_path):
     namespace.update(__package__='indi_allsky.flask')
     execute(forms.body, namespace)
     namespace.update(
-        SENSOR_DEFAULTS=sensor_slots.SENSOR_DEFAULTS, OrderedDict=OrderedDict,
+        SENSOR_DEFAULTS=sensor_slots.SENSOR_DEFAULTS, SENSOR_LETTERS=sensor_slots.SENSOR_LETTERS,
+        SENSOR_FIELDS=sensor_slots.SENSOR_FIELDS, sensor_form_data=sensor_slots.sensor_form_data,
+        OrderedDict=OrderedDict,
         Path=Path, datetime=datetime, timezone=timezone, Fernet=Fernet,
         ConfigSaveException=ConfigSaveException, app=flask.current_app,
         logger=logging.getLogger('sensor-tests'), __config_level__=__config_level__,

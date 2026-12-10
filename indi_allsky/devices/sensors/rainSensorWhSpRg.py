@@ -60,10 +60,15 @@ class RainSensorWhSpRg(SensorBase):
             self._initialize_history(pin_id)
             self.input_device.when_pressed = self._count_tip
         except (OSError, sqlite3.Error, ValueError, TypeError, AttributeError, RuntimeError, GPIOZeroError) as e:
-            if self.input_device is not None:
-                self.input_device.close()
-            if self._history is not None:
-                self._history.close()
+            # Best effort: a cleanup failure must not skip the other resource or replace the SensorException.
+            for resource in (self.input_device, self._history):
+                try:
+                    if resource is not None:
+                        resource.close()
+                except (OSError, sqlite3.Error, ValueError, TypeError, AttributeError, RuntimeError, GPIOZeroError) as cleanup_error:
+                    logger.error('[%s] Unable to release WH-SP-RG resource after failed initialization: %s', self.name, str(cleanup_error))
+            self.input_device = None
+            self._history = None
             raise SensorException('Unable to initialize WH-SP-RG sensor on pin %s: %s' % (pin_1_name, str(e))) from e
 
         logger.info('[%s] Initialized WH-SP-RG rain gauge on pin %s (%0.1f mm/tip)', self.name, pin_1_name, self.MM_PER_TIP)

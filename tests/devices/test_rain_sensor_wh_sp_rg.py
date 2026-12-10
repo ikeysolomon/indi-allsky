@@ -388,3 +388,42 @@ def test_dropdown_places_gauge_beside_fc37():
     assert [entry[0] for entry in ast.literal_eval(rain)] == [
         'blinka_rain_sensor_fc37', 'blinka_rain_sensor_wh_sp_rg',
     ]
+
+
+def test_failed_init_closes_history_even_if_gpio_close_fails(gauge_factory, monkeypatch, caplog):
+    create, _, _ = gauge_factory
+    closed = []
+    real_connect = sqlite3.connect
+
+    class Connection:
+        def __init__(self, *args):
+            self._real = real_connect(*args)
+
+        def execute(self, *args):
+            return self._real.execute(*args)
+
+        def commit(self):
+            self._real.commit()
+
+        def close(self):
+            closed.append(True)
+            self._real.close()
+
+    monkeypatch.setattr(rainSensorWhSpRg.sqlite3, 'connect', lambda *a: Connection(*a))
+    original_button = sys.modules['gpiozero'].Button
+
+    class FailingButton(original_button):
+        def __setattr__(self, name, value):
+            if name == 'when_pressed' and value is not None:
+                raise RuntimeError('callback setup failed')
+            super().__setattr__(name, value)
+
+        def close(self):
+            super().close()
+            raise RuntimeError('GPIO cleanup failed')
+
+    monkeypatch.setattr(sys.modules['gpiozero'], 'Button', FailingButton)
+    with pytest.raises(SensorException, match='callback setup failed'):
+        create()
+    assert closed == [True]
+    assert 'GPIO cleanup failed' in caplog.text

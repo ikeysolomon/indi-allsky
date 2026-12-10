@@ -66,7 +66,7 @@ class RainSensorWhSpRg(SensorBase):
                 self._history.close()
             raise SensorException('Unable to initialize WH-SP-RG sensor on pin %s: %s' % (pin_1_name, str(e))) from e
 
-        logger.warning('[%s] Initialized WH-SP-RG rain gauge on pin %s (0.3 mm/tip)', self.name, pin_1_name)
+        logger.info('[%s] Initialized WH-SP-RG rain gauge on pin %s (%0.1f mm/tip)', self.name, pin_1_name, self.MM_PER_TIP)
 
 
     def _initialize_history(self, pin_id):
@@ -83,23 +83,8 @@ class RainSensorWhSpRg(SensorBase):
             self._pending_tips.append(time.time())
 
 
-    def _persist_tips_and_expire_history(self, pending, now):
-        self._history.executemany('INSERT INTO tips (timestamp) VALUES (?)', ((tip,) for tip in pending))
-        self._history.execute('DELETE FROM tips WHERE timestamp <= ?', (now - self.DAY_SECONDS,))
-
-
-    def _count_tips_in_windows(self, now):
-        return self._history.execute(
-            'SELECT COALESCE(SUM(timestamp > ?), 0), COUNT(*) FROM tips WHERE timestamp <= ?',
-            (now - self.HOUR_SECONDS, now),
-        ).fetchone()
-
-
-    def _calculate_rainfall(self, hour_tips, day_tips):
-        return hour_tips * self.MM_PER_TIP, day_tips * self.MM_PER_TIP
-
-
-    def _read_history(self):
+    def _flush_and_read(self):
+        """Store pending tips, expire old ones and return (last hour mm, last 24 h mm)."""
         # Only the sensor thread accesses SQLite; GPIO callbacks enqueue tips.
         with self._pulse_lock:
             now = time.time()
@@ -108,18 +93,22 @@ class RainSensorWhSpRg(SensorBase):
 
         try:
             with self._history:
-                self._persist_tips_and_expire_history(pending, now)
-                hour_tips, day_tips = self._count_tips_in_windows(now)
+                self._history.executemany('INSERT INTO tips (timestamp) VALUES (?)', ((tip,) for tip in pending))
+                self._history.execute('DELETE FROM tips WHERE timestamp <= ?', (now - self.DAY_SECONDS,))
+                hour_tips, day_tips = self._history.execute(
+                    'SELECT COALESCE(SUM(timestamp > ?), 0), COUNT(*) FROM tips WHERE timestamp <= ?',
+                    (now - self.HOUR_SECONDS, now),
+                ).fetchone()
         except sqlite3.Error as e:
             with self._pulse_lock:
                 self._pending_tips = pending + self._pending_tips
             raise SensorReadException('WH-SP-RG rainfall history failure: %s' % str(e)) from e
 
-        return self._calculate_rainfall(hour_tips, day_tips)
+        return hour_tips * self.MM_PER_TIP, day_tips * self.MM_PER_TIP
 
 
     def update(self):
-        rain_rate, rain_24h = self._read_history()
+        rain_rate, rain_24h = self._flush_and_read()
         logger.info('[%s] WH-SP-RG rain: %0.1f mm/hr (last hour), %0.1f mm (last 24h)', self.name, rain_rate, rain_24h)
         return {
             'rain_rate': rain_rate,
@@ -139,7 +128,7 @@ class RainSensorWhSpRg(SensorBase):
         finally:
             if self._history is not None:
                 try:
-                    self._read_history()
+                    self._flush_and_read()
                 except SensorReadException:
                     logger.exception('[%s] Unable to save WH-SP-RG rainfall history on shutdown', self.name)
                 finally:

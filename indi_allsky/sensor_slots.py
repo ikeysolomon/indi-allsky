@@ -34,13 +34,23 @@ def sensor_slot_index(slot_key: object) -> int:
 
 
 def sensor_reading_count(sensor_class):
-    """Validate the reading count, allowing zero for drivers such as simulators."""
+    """Validate reading metadata, allowing zero for drivers such as simulators."""
     metadata = getattr(sensor_class, 'METADATA', None)
     if not isinstance(metadata, dict) or not isinstance(metadata.get('name'), str):
         raise ValueError('Driver metadata must include a text name')
     count = metadata.get('count')
     if isinstance(count, bool) or not isinstance(count, int) or not 0 <= count <= 50:
         raise ValueError('Driver reading count must be an integer between 0 and 50')
+    labels = metadata.get('labels')
+    if not isinstance(labels, (tuple, list)) or len(labels) != count or not all(
+        isinstance(label, str) for label in labels
+    ):
+        raise ValueError('Driver metadata labels must contain one text label per reading')
+    types = metadata.get('types')
+    if not isinstance(types, (tuple, list)) or len(types) != count or not all(
+        isinstance(sensor_type, int) and not isinstance(sensor_type, bool) for sensor_type in types
+    ):
+        raise ValueError('Driver metadata types must contain one integer type per reading')
     return count
 
 

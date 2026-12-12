@@ -43,12 +43,15 @@ A-Z device slot behavior and implementation details for contributors.
 - Malformed driver metadata is logged, reported as a configuration field error,
   and skipped by capture labeling and named sensor mapping. Zero-reading
   simulators are supported.
+- Driver metadata must include `labels` and `types` as lists or tuples with
+  exactly `count` entries: text labels and integer type identifiers (not
+  booleans). Zero-reading drivers must provide empty sequences.
 - Reading and chart labels are built per configuration form, so removed or
   reconfigured sensors do not leave stale labels.
 
 ## Maintainer map
 - [sensor_slots.py](../../indi_allsky/sensor_slots.py): letters, defaults, slot
-  lookup, reading-count validation and driver initialization.
+  lookup, reading-metadata validation and driver initialization.
 - [sensor.py](../../indi_allsky/sensor.py): `SensorWorker` reads drivers into the
   shared slots.
 - [sensors_mapping.py](../../indi_allsky/sensors_mapping.py): maps slots to named

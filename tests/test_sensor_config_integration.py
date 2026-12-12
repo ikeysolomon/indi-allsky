@@ -222,6 +222,8 @@ def test_invalid_new_driver_does_not_create_saved_configuration(config_endpoint)
     {'name': 'Probe', 'count': 1.0}, {'name': 'Probe', 'count': True},
     {'name': 'Probe', 'count': -1}, {'name': 'Probe', 'count': 10**9},
     {'count': 1}, {'name': None, 'count': 1},
+    {'name': 'Probe', 'count': 1, 'labels': (), 'types': (constants.SENSOR_MISC,)},
+    {'name': 'Probe', 'count': 1, 'labels': ('Temperature',), 'types': (True,)},
 ])
 def test_malformed_driver_metadata_is_a_form_error_not_a_crash(config_endpoint, monkeypatch, metadata):
     client, Config, _, _ = config_endpoint
@@ -255,7 +257,9 @@ def test_valid_metadata_counts_preserve_existing_reading_capacity(config_endpoin
     payload = client.get('/config').get_json()
 
     class Driver:
-        METADATA = {'name': 'Probe', 'count': count}
+        METADATA = {'name': 'Probe', 'count': count,
+                    'labels': tuple('Reading ' + str(index) for index in range(count)),
+                    'types': (constants.SENSOR_TEMPERATURE,) * count}
 
         @classmethod
         def get_labels(cls, pin):
@@ -302,7 +306,8 @@ def test_bad_labels_in_saved_driver_configuration_leave_editor_accessible(config
     client, Config, _, _ = config_endpoint
 
     class Driver:
-        METADATA = {'name': 'Probe', 'count': 1}
+        METADATA = {'name': 'Probe', 'count': 1, 'labels': ('Temperature',),
+                    'types': (constants.SENSOR_TEMPERATURE,)}
 
         @classmethod
         def get_labels(cls, pin):

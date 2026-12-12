@@ -113,7 +113,8 @@ def test_all_26_devices_fit_existing_reading_slots_by_default(sensor_form):
 @pytest.mark.parametrize('override', [None, 'sensor_user_59'])
 def test_initialization_without_slots_assigns_distinct_defaults(monkeypatch, override):
     class Probe:
-        METADATA = {'name': 'Probe', 'count': 1}
+        METADATA = {'name': 'Probe', 'count': 1, 'labels': ('Temperature',),
+                    'types': (constants.SENSOR_TEMPERATURE,)}
 
         def __init__(self, config, label, night, astro, **kwargs):
             pass
@@ -245,7 +246,8 @@ def test_worker_initializes_reads_and_falls_back_for_new_devices(monkeypatch):
     from indi_allsky.sensor import SensorWorker
 
     class Probe:
-        METADATA = {'name': 'Probe', 'count': 1}
+        METADATA = {'name': 'Probe', 'count': 1, 'labels': ('Temperature',),
+                    'types': (constants.SENSOR_TEMPERATURE,)}
 
         def __init__(self, config, label, night, astro, **kwargs):
             self.label, self.kwargs = label, kwargs
@@ -285,9 +287,41 @@ def test_worker_initializes_reads_and_falls_back_for_new_devices(monkeypatch):
     assert isinstance(worker.sensors[-1], sensors.sensor_simulator)
 
 
+@pytest.mark.parametrize('field, value', [
+    ('labels', None), ('labels', 'Temperature'), ('labels', {}), ('labels', ()),
+    ('labels', ('Temperature', 'Extra')), ('labels', (123,)),
+    ('types', None), ('types', '600'), ('types', {}), ('types', ()),
+    ('types', (constants.SENSOR_TEMPERATURE, constants.SENSOR_MISC)),
+    ('types', (True,)), ('types', (600.0,)), ('types', ('600',)),
+])
+def test_reading_count_rejects_inconsistent_metadata(field, value):
+    metadata = {'name': 'Probe', 'count': 1, 'labels': ('Temperature',),
+                'types': (constants.SENSOR_TEMPERATURE,)}
+    metadata[field] = value
+    with pytest.raises(ValueError, match='Driver metadata ' + field):
+        sensor_slots.sensor_reading_count(SimpleNamespace(METADATA=metadata))
+
+
+@pytest.mark.parametrize('field', ['labels', 'types'])
+def test_reading_count_requires_metadata_sequences(field):
+    metadata = {'name': 'Probe', 'count': 0, 'labels': (), 'types': ()}
+    del metadata[field]
+    with pytest.raises(ValueError, match='Driver metadata ' + field):
+        sensor_slots.sensor_reading_count(SimpleNamespace(METADATA=metadata))
+
+
+def test_reading_count_accepts_shipped_drivers():
+    for name in dir(sensors):
+        driver = getattr(sensors, name)
+        if hasattr(driver, 'METADATA'):
+            assert sensor_slots.sensor_reading_count(driver) == driver.METADATA['count']
+
+
 @pytest.mark.parametrize('metadata', [
     None, [], {}, {'name': 123, 'count': 1}, {'name': 'Probe'},
     *({'name': 'Probe', 'count': count} for count in (True, '1', -1, 51)),
+    {'name': 'Probe', 'count': 1, 'labels': (), 'types': (constants.SENSOR_MISC,)},
+    {'name': 'Probe', 'count': 1, 'labels': ('Temperature',), 'types': (True,)},
 ])
 def test_invalid_driver_metadata_falls_back_and_other_sensors_initialize(monkeypatch, caplog, metadata):
     class InvalidDriver:
@@ -297,7 +331,8 @@ def test_invalid_driver_metadata_falls_back_and_other_sensors_initialize(monkeyp
             pytest.fail('Invalid driver metadata must be rejected before construction')
 
     class WorkingDriver:
-        METADATA = {'name': 'Working probe', 'count': 1}
+        METADATA = {'name': 'Working probe', 'count': 1, 'labels': ('Temperature',),
+                    'types': (constants.SENSOR_TEMPERATURE,)}
 
         def __init__(self, config, label, night, astro, **kwargs):
             self.name = label
@@ -326,7 +361,8 @@ def test_invalid_persisted_slot_uses_simulator_and_other_sensors_initialize(monk
     initialized = []
 
     class Probe:
-        METADATA = {'name': 'Probe', 'count': 1}
+        METADATA = {'name': 'Probe', 'count': 1, 'labels': ('Temperature',),
+                    'types': (constants.SENSOR_TEMPERATURE,)}
 
         def __init__(self, config, label, night, astro, **kwargs):
             initialized.append(label)
@@ -355,7 +391,8 @@ def test_configured_zero_reading_simulator_does_not_overwrite_other_sensor(monke
     from indi_allsky.sensor import SensorWorker
 
     class Probe:
-        METADATA = {'name': 'Probe', 'count': 1}
+        METADATA = {'name': 'Probe', 'count': 1, 'labels': ('Temperature',),
+                    'types': (constants.SENSOR_TEMPERATURE,)}
 
         def __init__(self, config, label, night, astro, **kwargs):
             pass
@@ -472,7 +509,8 @@ def test_capture_logs_bad_metadata_and_continues(capture_labels, monkeypatch, ca
 @pytest.mark.parametrize('bad_labels', [None, 'Temperature', (), (123,)])
 def test_capture_logs_bad_labels(capture_labels, monkeypatch, caplog, bad_labels):
     class Driver:
-        METADATA = {'name': 'Probe', 'count': 1}
+        METADATA = {'name': 'Probe', 'count': 1, 'labels': ('Temperature',),
+                    'types': (constants.SENSOR_TEMPERATURE,)}
 
         @classmethod
         def get_labels(cls, pin):
@@ -535,12 +573,15 @@ def test_named_mapping_logs_invalid_reading_metadata_and_continues(monkeypatch, 
     assert 'Driver ' in caplog.text
 
 
+@pytest.mark.parametrize('sequence', [tuple, list])
 @pytest.mark.parametrize('count', [0, 1, 50])
-def test_capture_accepts_valid_reading_count_limits(capture_labels, monkeypatch, count):
+def test_capture_accepts_valid_reading_count_limits(capture_labels, monkeypatch, count, sequence):
     from indi_allsky.sensors_mapping import build_slot_label_map
 
     class Driver:
-        METADATA = {'name': 'Probe', 'count': count}
+        METADATA = {'name': 'Probe', 'count': count,
+                    'labels': sequence('Reading ' + str(index) for index in range(count)),
+                    'types': sequence([constants.SENSOR_TEMPERATURE] * count)}
 
         @classmethod
         def get_labels(cls, pin):

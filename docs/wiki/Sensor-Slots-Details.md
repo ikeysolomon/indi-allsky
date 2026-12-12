@@ -40,6 +40,8 @@ A-Z device slot behavior and implementation details for contributors.
   by a simulator at the configured slot, so other devices still initialize.
 - An unknown or malformed slot key is logged and that letter uses a no-op
   simulator at its default slot; the configured hardware is not initialized.
+  Named sensor mapping skips the letter for the same reason, so the configured
+  driver's name and labels are not advertised while a simulator is substituted.
 - Malformed driver metadata is logged, reported as a configuration field error,
   and skipped by capture labeling and named sensor mapping. Zero-reading
   simulators are supported.

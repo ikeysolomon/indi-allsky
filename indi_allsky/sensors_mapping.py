@@ -128,9 +128,11 @@ def build_slot_label_map(config: Dict[str, Any]) -> Dict[int, Dict[str, Any]]:
             try:
                 base_index = sensor_slot_index(user_var_slot)
             except (KeyError, TypeError):
-                logger.error('Invalid slot %r for sensor %s; using default %s',
+                # Runtime replaces this driver with a zero-reading simulator,
+                # so do not advertise the configured driver's readings.
+                logger.error('Invalid slot %r for sensor %s; using simulator at %s',
                              user_var_slot, letter, defaults['USER_VAR_SLOT'])
-                base_index = sensor_slot_index(defaults['USER_VAR_SLOT'])
+                continue
             sensor_cls = getattr(indi_allsky_sensors, classname)
             count = sensor_reading_count(sensor_cls)
             labels = sensor_cls.get_labels(pin_1_name)

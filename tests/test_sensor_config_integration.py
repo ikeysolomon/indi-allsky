@@ -399,12 +399,17 @@ def test_named_sensor_slot_matches_runtime_resolution(monkeypatch, caplog, lette
     with caplog.at_level(logging.ERROR, logger='indi_allsky'):
         named = build_slot_label_map(config)
 
-    assert named[device.slot]['key'].startswith('sensor_' + letter.lower() + '_')
     assert named[10]['key'].startswith('sensor_a_')
     if invalid:
         assert isinstance(device, sensors.sensor_simulator)
+        # Runtime substituted a zero-reading simulator, so the configured
+        # driver must not be advertised as a named sensor.
+        assert device.slot not in named
+        assert not any(entry['key'].startswith('sensor_' + letter.lower() + '_')
+                       for entry in named.values())
         assert 'Invalid slot {0!r} for sensor {1}'.format(slot_key, letter) in caplog.text
     else:
+        assert named[device.slot]['key'].startswith('sensor_' + letter.lower() + '_')
         assert not caplog.records
 
 

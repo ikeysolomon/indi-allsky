@@ -105,6 +105,19 @@ def test_processing_visibility_groups_cover_complete_fields():
         for field in fields:
             assert f"form_config.{field}" in group
 
+    mask_settings_start = processing.index('id="startrails-circle-mask-settings"')
+    mask_toggle_row_start = processing.rfind(
+        '<div class="tw:flex tw:items-center tw:justify-between',
+        0,
+        mask_settings_start,
+    )
+    mask_toggle_row = processing[mask_toggle_row_start:mask_settings_start]
+    assert "form_config.STARTRAILS__IMAGE_CIRCLE_MASK_ENABLE" in mask_toggle_row
+    assert "STARTRAILS__IMAGE_CIRCLE_MASK_ENABLE-error" in mask_toggle_row
+    assert mask_toggle_row.index(
+        "STARTRAILS__IMAGE_CIRCLE_MASK_ENABLE-error",
+    ) < mask_toggle_row.rindex("</div>")
+
     fits_grid_start = image.index(
         '<div class="tw:grid tw:grid-cols-1 md:tw:grid-cols-5 tw:gap-3 tw:pt-2">',
         image.index('id="fits-header-settings"'),

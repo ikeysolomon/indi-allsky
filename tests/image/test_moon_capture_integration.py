@@ -138,6 +138,9 @@ def runtime(monkeypatch, tmp_path):
             shared.sensors_temp, shared.sensors_user, shared.night, shared.astro,
         )
         worker.indiclient = client
+        worker._expUtils = capture.IndiAllSkyExposureUtils(
+            config, shared.exposure, shared.gain, shared.binning,
+        )
         worker.night = worker.moonmode = True
         worker._expUtils.EXPOSURE_NEXT = 0.1
         worker._expUtils.GAIN_NEXT = 75

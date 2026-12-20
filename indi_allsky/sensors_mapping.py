@@ -369,6 +369,7 @@ def resolve_type_unit_map(config: Dict[str, Any] = None) -> Dict[str, str]:
         constants.SENSOR_ATMOSPHERIC_PRESSURE: PRESSURE_DISPLAY_UNIT_MAP.get(pressure_display, "hPa"),
         constants.SENSOR_WIND_SPEED: WINDSPEED_DISPLAY_UNIT_MAP.get(windspeed_display, "m/s"),
         constants.SENSOR_PRECIPITATION: "in" if temp_display == "f" else "mm",
+        constants.SENSOR_PRECIPITATION_RATE: "in/h" if temp_display == "f" else "mm/h",
         constants.SENSOR_LIGHT_LUX: "lx",
         constants.SENSOR_FAN_SPEED: "rpm",
         constants.SENSOR_PERCENTAGE: "%",

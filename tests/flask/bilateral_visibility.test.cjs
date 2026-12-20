@@ -38,7 +38,7 @@ function page(template, night, day, useNightColor = false) {
                     items: [this, other],
                 };
             },
-            toggle(visible) { this.visible = visible; return this; },
+            toggleClass(name, hidden) { this.visible = !hidden; return this; },
         });
         return elements.get(selector);
     }

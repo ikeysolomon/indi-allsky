@@ -540,7 +540,7 @@ def saved_chart_worker():
     charts = ast.parse((ROOT / 'indi_allsky/charts.py').read_text(encoding='utf-8'))
     methods += [node for node in charts.body if isinstance(node, ast.FunctionDef) and node.name == 'render_capture_charts']
     exec(compile(ast.Module(body=methods, type_ignores=[]), 'production-saved-chart-worker', 'exec'), namespace)
-    process_image = next(node for node in owner.body if isinstance(node, ast.FunctionDef) and node.name == 'processImage')
+    process_image = next(node for node in owner.body if isinstance(node, ast.FunctionDef) and node.name == '_processImage')
     calls = {(node.func.id if isinstance(node.func, ast.Name) else node.func.attr): node.lineno
              for node in ast.walk(process_image) if isinstance(node, ast.Call) and (
                  isinstance(node.func, ast.Name) and node.func.id == 'render_capture_charts' or
@@ -1770,7 +1770,8 @@ def test_real_chart_templates_render_and_dedicated_settings_round_trip():
         assert response.status_code == 200, response.data
         assert b'CHARTS__CONFIG' not in response.data if path == '/settings' else b'data-chart-stream' in response.data
         if path == '/latest':
-            assert b"onload=\"this.style.opacity='1';\"" in response.data
+            assert b"this.style.opacity='1';" in response.data
+            assert b"latest-image-loader')?.classList.add('tw:hidden')" in response.data
             assert b"addEventListener('load'," in response.data
             assert b"document.getElementById('latest-image').onload" not in response.data
     settings = chart_configuration({'CHARTS': {'CUSTOM': [], 'OVERLAY_IDS': ['temp'], 'VISIBLE_IDS': []}})

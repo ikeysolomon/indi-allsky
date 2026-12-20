@@ -1,4 +1,5 @@
 import ast
+import math
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -270,7 +271,7 @@ def test_worker_logs_history_errors_instead_of_publishing_zero(gauge_factory, ca
     gauge._history.execute('PRAGMA query_only = ON')
     worker.update_sensors()
     assert 'SensorReadException' in caplog.text
-    assert worker.sensors_user_av[20] == pytest.approx(0.3)
+    assert math.isnan(worker.sensors_user_av[20])
     gauge._history.execute('PRAGMA query_only = OFF')
 
 

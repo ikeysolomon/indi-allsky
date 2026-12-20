@@ -814,7 +814,7 @@ def test_sensor_failure_invalidates_previous_readings_and_recovers(data_factory)
     sensor.failed = True
     SensorWorker.update_sensors(worker)
     assert worker.sensors_user_read_time_av[10:12] == [0.0, 0.0]
-    assert worker.sensors_user_av[11] == -5.0
+    assert all(math.isnan(worker.sensors_user_av[index]) for index in (10, 11))
 
     sensor.failed = False
     SensorWorker.update_sensors(worker)
@@ -907,7 +907,7 @@ def test_mqtt_sends_empty_payload_to_clear_unavailable_retained_index(value, exp
 @pytest.mark.parametrize('value', [50.0, 0.0, None])
 def test_status_json_includes_numeric_or_null_cloudiness(value, tmp_path):
     function = _source_member('image.py', 'ImageWorker', 'write_status_json')
-    namespace = {'constants': constants, 'io': io, 'json': json}
+    namespace = {'constants': constants, 'io': io, 'json': json, 'math': math}
     _exec_source('image.py', [function], namespace)
     attributes = {node.attr: 1 for node in ast.walk(function)
                   if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)

@@ -10,6 +10,7 @@ import queue
 from multiprocessing import Process
 
 from . import constants
+from .worker_init import configure_worker_logging
 
 from .devices import generic as indi_allsky_gpios
 from .devices import dew_heaters
@@ -123,6 +124,8 @@ class SensorWorker(Process):
 
 
     def run(self):
+        configure_worker_logging()
+
         # setup signal handling after detaching from the main process
         signal.signal(signal.SIGHUP, self.sighup_handler_worker)
         signal.signal(signal.SIGTERM, self.sigterm_handler_worker)
@@ -470,20 +473,29 @@ class SensorWorker(Process):
                     if not isinstance(sensor_data.get('rain_24h'), type(None)):
                         self.sensors_user_av[constants.SENSOR_USER_RAIN_24H] = float(sensor_data['rain_24h'])
 
-
-
-                    updated_count = 0
-                    for updated_count, value in enumerate(sensor_data['data'], start=1):
-                        self.sensors_user_av[sensor.slot + updated_count - 1] = float(value)
-                    read_count = updated_count
+                    for i, v in enumerate(sensor_data['data']):
+                        if v is None:
+                            self.sensors_user_av[sensor.slot + i] = float('nan')
+                        else:
+                            self.sensors_user_av[sensor.slot + i] = float(v)
+                        read_count = i + 1
             except SensorReadException as e:
                 logger.error('SensorReadException: {0:s}'.format(str(e)))
+                with self.sensors_user_av.get_lock():
+                    slot_count = sensor.METADATA.get('count', 1)
+                    for i in range(slot_count):
+                        self.sensors_user_av[sensor.slot + i] = float('nan')
             except OSError as e:
                 logger.error('Sensor OSError: {0:s}'.format(str(e)))
             except IOError as e:
                 logger.error('Sensor IOError: {0:s}'.format(str(e)))
             except IndexError as e:
                 logger.error('Sensor slot error: {0:s}'.format(str(e)))
+            except (TypeError, ValueError, OverflowError):
+                read_count = 0
+                raise
+            except Exception as e:
+                logger.exception('Sensor update exception on %s: %s', getattr(sensor, 'name', 'unknown'), str(e))
             finally:
                 if self.sensors_user_read_time_av is not None:
                     with self.sensors_user_av.get_lock():

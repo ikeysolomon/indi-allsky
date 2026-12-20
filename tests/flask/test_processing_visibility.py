@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -9,6 +10,25 @@ from jinja2 import Environment
 
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATES = ROOT / "indi_allsky" / "flask" / "templates"
+
+
+def _balanced_div_at(template, opening_start):
+    token_pattern = re.compile(r"<div\b[^>]*>|</div\s*>", re.IGNORECASE)
+    opening = token_pattern.match(template, opening_start)
+    assert opening and opening.group().startswith("<div")
+    depth = 1
+    end = opening.end()
+    for token in token_pattern.finditer(template, end):
+        depth += 1 if token.group().lower().startswith("<div") else -1
+        if depth == 0:
+            return template[opening_start:token.end()]
+    raise AssertionError("Unbalanced div block")
+
+
+def _div_for_id(template, element_id):
+    id_position = template.index(f'id="{element_id}"')
+    opening_start = template.rfind("<div", 0, id_position)
+    return _balanced_div_at(template, opening_start)
 
 
 def test_processing_visibility_groups_cover_complete_fields():
@@ -31,27 +51,22 @@ def test_processing_visibility_groups_cover_complete_fields():
         ),
     )
     for group_id, field, condition in star_groups:
-        start = processing.index(f'id="{group_id}"')
-        end = processing.index("</div>", start)
-        group = processing[start:end]
+        group = _div_for_id(processing, group_id)
         assert f"form_config.{field}" in group
         assert "tw:hidden" in group
         assert "form_config.DETECT_STARS_METHOD.data" in group
         assert condition in group
 
-    circular_start = processing.index('id="circular-display-settings"')
-    circular_end = processing.index('<!-- Capture & Save Hooks -->', circular_start)
-    circular = processing[circular_start:circular_end]
+    circular = _div_for_id(processing, "circular-display-settings")
     assert "form_config.CIRCULAR_DISPLAY__RESOLUTION" in circular
     assert "form_config.CIRCULAR_DISPLAY__IMAGE_CIRCLE_DIAMETER" in circular
     assert "CIRCULAR_DISPLAY__ENABLE.data" in circular
 
+    circular_start = processing.index('id="circular-display-settings"')
     before_circular = processing[:circular_start]
     assert "CIRCULAR_DISPLAY__ENABLE" in before_circular.split("<!-- Circular Display Options -->")[-1]
 
-    alignment_start = processing.index('id="image-stack-align-settings"')
-    alignment_end = processing.index('<!-- Stack Toggles (Moonmode & Day) -->', alignment_start)
-    alignment = processing[alignment_start:alignment_end]
+    alignment = _div_for_id(processing, "image-stack-align-settings")
     for field in (
         "IMAGE_ALIGN_DETECTSIGMA",
         "IMAGE_ALIGN_POINTS",
@@ -60,6 +75,7 @@ def test_processing_visibility_groups_cover_complete_fields():
         assert f"form_config.{field}" in alignment
     assert "IMAGE_STACK_ALIGN.data" in alignment
 
+    alignment_start = processing.index('id="image-stack-align-settings"')
     before_alignment = processing[:alignment_start]
     assert "IMAGE_STACK_ALIGN" in before_alignment.split(
         "<!-- Image Stacking & Alignment Card -->",
@@ -129,8 +145,7 @@ def test_processing_visibility_groups_cover_complete_fields():
         )),
     )
     for template, group_id, fields in dependent_groups:
-        start = template.index(f'id="{group_id}"')
-        group = template[start:start + 12000]
+        group = _div_for_id(template, group_id)
         assert "tw:hidden" in group
         for field in fields:
             assert f"form_config.{field}" in group
@@ -141,7 +156,7 @@ def test_processing_visibility_groups_cover_complete_fields():
         0,
         mask_settings_start,
     )
-    mask_toggle_row = processing[mask_toggle_row_start:mask_settings_start]
+    mask_toggle_row = _balanced_div_at(processing, mask_toggle_row_start)
     assert "form_config.STARTRAILS__IMAGE_CIRCLE_MASK_ENABLE" in mask_toggle_row
     assert "STARTRAILS__IMAGE_CIRCLE_MASK_ENABLE-error" in mask_toggle_row
     assert mask_toggle_row.index(
@@ -152,7 +167,7 @@ def test_processing_visibility_groups_cover_complete_fields():
         '<div class="tw:grid tw:grid-cols-1 md:tw:grid-cols-5 tw:gap-3 tw:pt-2">',
         image.index('id="fits-header-settings"'),
     )
-    fits_grid = image[fits_grid_start:fits_grid_start + 12000]
+    fits_grid = _balanced_div_at(image, fits_grid_start)
     for index in range(5):
         assert f"FITSHEADERS__{index}__KEY" in fits_grid
     first_to_second = fits_grid.split("FITSHEADERS__0__KEY", 1)[1].split(
@@ -188,6 +203,7 @@ def test_processing_visibility_uses_hidden_groups_and_preserves_submission_value
         assert f"{function_name}();" in config
     assert "group_on_ready('CIRCULAR_DISPLAY__ENABLE'" not in config
     assert "group_on_change('CIRCULAR_DISPLAY__ENABLE'" not in config
+    assert "fields[key].input.parents('.tw\\\\:hidden').removeClass('tw:hidden');" in config
 
     for field in (
         "DETECT_STARS_THOLD",

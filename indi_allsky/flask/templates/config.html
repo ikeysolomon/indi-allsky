@@ -976,6 +976,8 @@ $('#form_config').on('submit', function() {
             Object.keys(errors).forEach((key) => {
                 if (key === 'form_global' || !fields[key]) return;
 
+                fields[key].input.parents('.tw\\:hidden').removeClass('tw:hidden');
+
                 var labelText = $("label[for='" + key + "']").first().text().trim() ||
                     fields[key].input.closest('.tw\\:flex, .tw\\:grid, div').find('label').first().text().trim() ||
                     key;

@@ -86,7 +86,6 @@ function createPage(
     $('#CAMERA_SQM__MAGNITUDE_OFFSET').value = '0.25';
     $('#CAMERA_SQM__ENABLE_DAY').checked = false;
     $('#STARTRAILS_TIMELAPSE_MINFRAMES').value = '10';
-    $('#STARTRAILS__IMAGE_CIRCLE_MASK_ENABLE').checked = true;
     $('#STARTRAILS__IMAGE_CIRCLE_MASK_DIAMETER').value = '1900';
     $('#STARTRAILS__IMAGE_CIRCLE_MASK_BLUR').value = '8';
     $('#STARTRAILS__IMAGE_CIRCLE_MASK_OPACITY').value = '50';
@@ -222,6 +221,18 @@ test('existing dependency groups hide and reveal without altering values', () =>
         assert.equal(first.$(selector).visible, false);
     }
     assert.deepEqual(savedValues(first), payload);
+});
+
+test('circle mask visibility honors its initial disabled state', () => {
+    const page = createPage('template', false, false, false, false, '', false, true, true, false);
+    const values = savedValues(page);
+
+    page.startrails();
+    page.startrailsMask();
+
+    assert.equal(page.$('#startrails-timelapse-mask-settings').visible, true);
+    assert.equal(page.$('#startrails-circle-mask-settings').visible, false);
+    assert.deepEqual(savedValues(page), values);
 });
 
 test('conditional processing settings survive simulated save and reload', () => {

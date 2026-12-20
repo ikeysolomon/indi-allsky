@@ -303,6 +303,7 @@
                         {{ form_config.LONGTERM_KEOGRAM__ENABLE(class='tw:toggle tw:toggle-primary tw:toggle-sm') }}
                         <div id="LONGTERM_KEOGRAM__ENABLE-error" class="tw:text-error tw:text-xs tw:mt-1" style="display: none;"></div>
                     </div>
+                    <div id="longterm-keogram-settings" class="sm:tw:col-span-2 md:tw:col-span-5 tw:grid tw:grid-cols-1 sm:tw:grid-cols-2 md:tw:grid-cols-5 tw:gap-4{% if not form_config.LONGTERM_KEOGRAM__ENABLE.data %} tw:hidden{% endif %}">
                     <div class="tw:flex tw:flex-col tw:gap-1">
                         <span class="tw:text-[0.625rem] tw:font-bold tw:uppercase tw:text-base-content/80">{{ form_config.LONGTERM_KEOGRAM__OFFSET_X.label.text }}</span>
                         {{ form_config.LONGTERM_KEOGRAM__OFFSET_X(class='tw:input tw:input-bordered tw:input-sm tw:h-11 tw:bg-base-100 tw:text-base-content tw:w-full') }}
@@ -330,6 +331,7 @@
                         {{ form_config.LONGTERM_KEOGRAM__OPENCV_FONT_SCALE(class='tw:input tw:input-bordered tw:input-sm tw:h-11 tw:bg-base-100 tw:text-base-content tw:w-full') }}
                         <span class="tw:text-[0.625rem] tw:text-base-content/40">Text scale used when OpenCV renders this label.</span>
                         <div id="LONGTERM_KEOGRAM__OPENCV_FONT_SCALE-error" class="tw:text-error tw:text-xs tw:mt-1" style="display: none;"></div>
+                    </div>
                     </div>
                 </div>
 
@@ -462,6 +464,7 @@
                         {{ form_config.STARTRAILS__IMAGE_CIRCLE_MASK_ENABLE(class='tw:toggle tw:toggle-primary tw:toggle-sm') }}
                         <div id="STARTRAILS__IMAGE_CIRCLE_MASK_ENABLE-error" class="tw:text-error tw:text-xs tw:mt-1" style="display: none;"></div>
                     </div>
+                    <div id="startrails-circle-mask-settings" class="sm:tw:col-span-1 md:tw:col-span-3 tw:grid tw:grid-cols-1 sm:tw:grid-cols-2 md:tw:grid-cols-3 tw:gap-4{% if not form_config.STARTRAILS__IMAGE_CIRCLE_MASK_ENABLE.data %} tw:hidden{% endif %}">
                     <div class="tw:flex tw:flex-col tw:gap-1">
                         <span class="tw:text-[0.625rem] tw:font-bold tw:uppercase tw:text-base-content/80">{{ form_config.STARTRAILS__IMAGE_CIRCLE_MASK_DIAMETER.label.text }}</span>
                         {{ form_config.STARTRAILS__IMAGE_CIRCLE_MASK_DIAMETER(class='tw:input tw:input-bordered tw:input-sm tw:h-11 tw:bg-base-100 tw:text-base-content tw:w-full') }}
@@ -479,7 +482,7 @@
                         <div id="STARTRAILS__IMAGE_CIRCLE_MASK_OPACITY-error" class="tw:text-error tw:text-xs tw:mt-1" style="display: none;"></div>
                     </div>
                 </div>
-
+                </div>
             </div>
         </div>
 

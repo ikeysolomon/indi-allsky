@@ -84,6 +84,15 @@ def test_processing_visibility_groups_cover_complete_fields():
         )),
         (processing, "startrails-timelapse-mask-settings", (
             "STARTRAILS__IMAGE_CIRCLE_MASK_ENABLE",
+        )),
+        (processing, "longterm-keogram-settings", (
+            "LONGTERM_KEOGRAM__OFFSET_X",
+            "LONGTERM_KEOGRAM__OFFSET_Y",
+            "LONGTERM_KEOGRAM__MONTH_LABEL_TEMPLATE",
+            "LONGTERM_KEOGRAM__PIL_FONT_SIZE",
+            "LONGTERM_KEOGRAM__OPENCV_FONT_SCALE",
+        )),
+        (processing, "startrails-circle-mask-settings", (
             "STARTRAILS__IMAGE_CIRCLE_MASK_DIAMETER",
             "STARTRAILS__IMAGE_CIRCLE_MASK_BLUR",
             "STARTRAILS__IMAGE_CIRCLE_MASK_OPACITY",
@@ -95,6 +104,18 @@ def test_processing_visibility_groups_cover_complete_fields():
         assert "tw:hidden" in group
         for field in fields:
             assert f"form_config.{field}" in group
+
+    fits_grid_start = image.index(
+        '<div class="tw:grid tw:grid-cols-1 md:tw:grid-cols-5 tw:gap-3 tw:pt-2">',
+        image.index('id="fits-header-settings"'),
+    )
+    fits_grid = image[fits_grid_start:fits_grid_start + 6000]
+    for index in range(5):
+        assert f"FITSHEADERS__{index}__KEY" in fits_grid
+    first_to_second = fits_grid.split("FITSHEADERS__0__KEY", 1)[1].split(
+        "FITSHEADERS__1__KEY", 1
+    )[0]
+    assert first_to_second.count("</div>") == 3
 
 
 def test_processing_visibility_uses_hidden_groups_and_preserves_submission_values():
@@ -114,6 +135,8 @@ def test_processing_visibility_uses_hidden_groups_and_preserves_submission_value
         ("updateImageExportVisibility", "IMAGE_EXPORT_RAW"),
         ("updateCameraSqmVisibility", "CAMERA_SQM__ENABLE"),
         ("updateStartrailsTimelapseVisibility", "STARTRAILS_TIMELAPSE"),
+        ("updateLongtermKeogramVisibility", "LONGTERM_KEOGRAM__ENABLE"),
+        ("updateStartrailsCircleMaskVisibility", "STARTRAILS__IMAGE_CIRCLE_MASK_ENABLE"),
     ):
         assert f"function {function_name}()" in config
         assert f"$('#{trigger}').on('change', {function_name});" in config
@@ -142,6 +165,11 @@ def test_processing_visibility_uses_hidden_groups_and_preserves_submission_value
         "STARTRAILS__IMAGE_CIRCLE_MASK_DIAMETER",
         "STARTRAILS__IMAGE_CIRCLE_MASK_BLUR",
         "STARTRAILS__IMAGE_CIRCLE_MASK_OPACITY",
+        "LONGTERM_KEOGRAM__OFFSET_X",
+        "LONGTERM_KEOGRAM__OFFSET_Y",
+        "LONGTERM_KEOGRAM__MONTH_LABEL_TEMPLATE",
+        "LONGTERM_KEOGRAM__PIL_FONT_SIZE",
+        "LONGTERM_KEOGRAM__OPENCV_FONT_SCALE",
     ):
         assert f"'{field}'" in config
 

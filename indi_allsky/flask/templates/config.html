@@ -1638,6 +1638,23 @@ function updateStartrailsTimelapseVisibility() {
 $('#CAMERA_SQM__ENABLE').on('change', updateCameraSqmVisibility);
 $('#STARTRAILS_TIMELAPSE').on('change', updateStartrailsTimelapseVisibility);
 
+function updateLongtermKeogramVisibility() {
+    $('#longterm-keogram-settings').toggleClass(
+        'tw:hidden',
+        !$('#LONGTERM_KEOGRAM__ENABLE').prop('checked')
+    );
+}
+
+function updateStartrailsCircleMaskVisibility() {
+    $('#startrails-circle-mask-settings').toggleClass(
+        'tw:hidden',
+        !$('#STARTRAILS__IMAGE_CIRCLE_MASK_ENABLE').prop('checked')
+    );
+}
+
+$('#LONGTERM_KEOGRAM__ENABLE').on('change', updateLongtermKeogramVisibility);
+$('#STARTRAILS__IMAGE_CIRCLE_MASK_ENABLE').on('change', updateStartrailsCircleMaskVisibility);
+
 
 var group_fields_fish2pano = [
     'FISH2PANO__DIAMETER',
@@ -1703,6 +1720,8 @@ $( document ).ready(function() {
     updateImageExportVisibility();
     updateCameraSqmVisibility();
     updateStartrailsTimelapseVisibility();
+    updateLongtermKeogramVisibility();
+    updateStartrailsCircleMaskVisibility();
 
     // Global timelapse
     if (!$('#TIMELAPSE_ENABLE').prop('checked')) {

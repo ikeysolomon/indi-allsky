@@ -26,6 +26,8 @@ function createPage(
     exportType = '',
     cameraSqmEnabled = false,
     startrailsEnabled = false,
+    longtermKeogramEnabled = false,
+    startrailsCircleMaskEnabled = false,
 ) {
     const elements = new Map();
     const $ = (selector) => {
@@ -59,6 +61,8 @@ function createPage(
     $('#IMAGE_EXPORT_RAW').value = exportType;
     $('#CAMERA_SQM__ENABLE').checked = cameraSqmEnabled;
     $('#STARTRAILS_TIMELAPSE').checked = startrailsEnabled;
+    $('#LONGTERM_KEOGRAM__ENABLE').checked = longtermKeogramEnabled;
+    $('#STARTRAILS__IMAGE_CIRCLE_MASK_ENABLE').checked = startrailsCircleMaskEnabled;
     $('#DETECT_STARS_THOLD').value = '0.55';
     $('#DETECT_STARS_SEP_THOLD').value = '4.5';
     $('#DETECT_STARS_SEP_MAX_RADIUS').value = '9';
@@ -86,6 +90,11 @@ function createPage(
     $('#STARTRAILS__IMAGE_CIRCLE_MASK_DIAMETER').value = '1900';
     $('#STARTRAILS__IMAGE_CIRCLE_MASK_BLUR').value = '8';
     $('#STARTRAILS__IMAGE_CIRCLE_MASK_OPACITY').value = '50';
+    $('#LONGTERM_KEOGRAM__OFFSET_X').value = '12';
+    $('#LONGTERM_KEOGRAM__OFFSET_Y').value = '34';
+    $('#LONGTERM_KEOGRAM__MONTH_LABEL_TEMPLATE').value = '{month:%B}';
+    $('#LONGTERM_KEOGRAM__PIL_FONT_SIZE').value = '32';
+    $('#LONGTERM_KEOGRAM__OPENCV_FONT_SCALE').value = '0.8';
 
     const context = vm.createContext({ $ });
     const stars = extractFunction('applyDetectStarsMethod');
@@ -96,6 +105,8 @@ function createPage(
     const imageExport = extractFunction('updateImageExportVisibility');
     const cameraSqm = extractFunction('updateCameraSqmVisibility');
     const startrails = extractFunction('updateStartrailsTimelapseVisibility');
+    const longtermKeogram = extractFunction('updateLongtermKeogramVisibility');
+    const startrailsMask = extractFunction('updateStartrailsCircleMaskVisibility');
     vm.runInContext(`apply = function${stars[0].slice(stars[0].indexOf('('))}`, context);
     vm.runInContext(`circular = function${circular[0].slice(circular[0].indexOf('('))}`, context);
     vm.runInContext(`alignment = function${alignment[0].slice(alignment[0].indexOf('('))}`, context);
@@ -104,10 +115,13 @@ function createPage(
     vm.runInContext(`imageExport = function${imageExport[0].slice(imageExport[0].indexOf('('))}`, context);
     vm.runInContext(`cameraSqm = function${cameraSqm[0].slice(cameraSqm[0].indexOf('('))}`, context);
     vm.runInContext(`startrails = function${startrails[0].slice(startrails[0].indexOf('('))}`, context);
+    vm.runInContext(`longtermKeogram = function${longtermKeogram[0].slice(longtermKeogram[0].indexOf('('))}`, context);
+    vm.runInContext(`startrailsMask = function${startrailsMask[0].slice(startrailsMask[0].indexOf('('))}`, context);
     return {
         $, apply: context.apply, circular: context.circular, alignment: context.alignment,
         focus: context.focus, fits: context.fits, imageExport: context.imageExport,
         cameraSqm: context.cameraSqm, startrails: context.startrails,
+        longtermKeogram: context.longtermKeogram, startrailsMask: context.startrailsMask,
     };
 }
 
@@ -137,6 +151,11 @@ function savedValues(page) {
         startrailsMaskDiameter: page.$('#STARTRAILS__IMAGE_CIRCLE_MASK_DIAMETER').value,
         startrailsMaskBlur: page.$('#STARTRAILS__IMAGE_CIRCLE_MASK_BLUR').value,
         startrailsMaskOpacity: page.$('#STARTRAILS__IMAGE_CIRCLE_MASK_OPACITY').value,
+        longtermOffsetX: page.$('#LONGTERM_KEOGRAM__OFFSET_X').value,
+        longtermOffsetY: page.$('#LONGTERM_KEOGRAM__OFFSET_Y').value,
+        longtermMonthTemplate: page.$('#LONGTERM_KEOGRAM__MONTH_LABEL_TEMPLATE').value,
+        longtermPilFont: page.$('#LONGTERM_KEOGRAM__PIL_FONT_SIZE').value,
+        longtermOpencvFont: page.$('#LONGTERM_KEOGRAM__OPENCV_FONT_SCALE').value,
     };
 }
 
@@ -158,12 +177,14 @@ test('star method visibility changes without altering either set of values', () 
 });
 
 test('existing dependency groups hide and reveal without altering values', () => {
-    const first = createPage('sep', false, false, true, true, 'png', true, true);
+    const first = createPage('sep', false, false, true, true, 'png', true, true, true, true);
     first.focus();
     first.fits();
     first.imageExport();
     first.cameraSqm();
     first.startrails();
+    first.longtermKeogram();
+    first.startrailsMask();
     const payload = savedValues(first);
 
     for (const selector of [
@@ -171,6 +192,7 @@ test('existing dependency groups hide and reveal without altering values', () =>
         '#fits-header-settings', '#image-export-settings', '#camera-sqm-day-settings',
         '#camera-sqm-settings', '#startrails-timelapse-minframes-settings',
         '#startrails-timelapse-mask-settings',
+        '#longterm-keogram-settings', '#startrails-circle-mask-settings',
     ]) {
         assert.equal(first.$(selector).visible, true);
     }
@@ -180,17 +202,22 @@ test('existing dependency groups hide and reveal without altering values', () =>
     first.$('#IMAGE_EXPORT_RAW').value = '';
     first.$('#CAMERA_SQM__ENABLE').checked = false;
     first.$('#STARTRAILS_TIMELAPSE').checked = false;
+    first.$('#LONGTERM_KEOGRAM__ENABLE').checked = false;
+    first.$('#STARTRAILS__IMAGE_CIRCLE_MASK_ENABLE').checked = false;
     first.focus();
     first.fits();
     first.imageExport();
     first.cameraSqm();
     first.startrails();
+    first.longtermKeogram();
+    first.startrailsMask();
 
     for (const selector of [
         '#focus-delay-settings', '#fits-pre-dark-settings', '#fits-period-settings',
         '#fits-header-settings', '#image-export-settings', '#camera-sqm-day-settings',
         '#camera-sqm-settings', '#startrails-timelapse-minframes-settings',
         '#startrails-timelapse-mask-settings',
+        '#longterm-keogram-settings', '#startrails-circle-mask-settings',
     ]) {
         assert.equal(first.$(selector).visible, false);
     }

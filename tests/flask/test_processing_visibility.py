@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -67,6 +68,8 @@ def test_processing_visibility_uses_hidden_groups_and_preserves_submission_value
 def test_processing_visibility_javascript():
     node = shutil.which("node")
     if node is None:
+        if os.environ.get("CI"):
+            pytest.fail("Node.js must be available when processing visibility tests run in CI")
         pytest.skip("Node.js is required to run the processing visibility tests")
 
     result = subprocess.run(

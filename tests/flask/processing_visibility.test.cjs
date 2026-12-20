@@ -54,7 +54,8 @@ function createPage(
                     this.focused = true;
                     return this;
                 },
-                parents() {
+                parents(selector) {
+                    assert.equal(selector, '.tw\\:hidden');
                     const element = this;
                     return {
                         removeClass(className) {
@@ -368,8 +369,6 @@ test('validation reveals and focuses a field in a hidden group', () => {
 
     assert.equal(group.visible, true);
     assert.equal(firstInput, input);
-    firstInput.focus();
-    assert.equal(input.focused, true);
 });
 
 test('conditional processing settings survive simulated save and reload', () => {

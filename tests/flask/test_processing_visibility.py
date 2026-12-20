@@ -14,9 +14,11 @@ TEMPLATES = ROOT / "indi_allsky" / "flask" / "templates"
 def test_processing_visibility_groups_cover_complete_fields():
     processing = (TEMPLATES / "config" / "processing.html").read_text(encoding="utf-8")
     camera = (TEMPLATES / "config" / "camera.html").read_text(encoding="utf-8")
+    devices = (TEMPLATES / "config" / "devices.html").read_text(encoding="utf-8")
     image = (TEMPLATES / "config" / "image.html").read_text(encoding="utf-8")
     Environment().parse(processing)
     Environment().parse(camera)
+    Environment().parse(devices)
     Environment().parse(image)
 
     star_groups = (
@@ -97,10 +99,38 @@ def test_processing_visibility_groups_cover_complete_fields():
             "STARTRAILS__IMAGE_CIRCLE_MASK_BLUR",
             "STARTRAILS__IMAGE_CIRCLE_MASK_OPACITY",
         )),
+        (image, "denoise-strength-settings", ("IMAGE_DENOISE_STRENGTH",)),
+        (image, "bilateral-settings", (
+            "BILATERAL_SIGMA_COLOR", "BILATERAL_SIGMA_SPACE",
+        )),
+        (image, "day-processing-settings", (
+            "SCNR_ALGORITHM_DAY", "SCNR_MTF_MIDTONES_DAY",
+            "IMAGE_DENOISE_DAY", "IMAGE_DENOISE_STRENGTH_DAY",
+            "BILATERAL_SIGMA_COLOR_DAY", "BILATERAL_SIGMA_SPACE_DAY",
+        )),
+        (image, "day-white-balance-settings", (
+            "WBR_FACTOR_DAY", "WBG_FACTOR_DAY", "WBB_FACTOR_DAY",
+            "WBR_MTF_MIDTONES_DAY", "WBG_MTF_MIDTONES_DAY",
+            "WBB_MTF_MIDTONES_DAY", "AUTO_WB_DAY",
+            "SATURATION_FACTOR_DAY", "GAMMA_CORRECTION_DAY",
+            "SHARPEN_AMOUNT_DAY",
+        )),
+        (devices, "dew-heater-sensor-settings", (
+            "DEW_HEATER__TEMP_USER_VAR_SLOT",
+            "DEW_HEATER__DEWPOINT_USER_VAR_SLOT",
+        )),
+        (devices, "dew-heater-manual-target-settings", (
+            "DEW_HEATER__MANUAL_TARGET",
+        )),
+        (devices, "dew-heater-threshold-settings", (
+            "DEW_HEATER__LEVEL_LOW", "DEW_HEATER__LEVEL_MED",
+            "DEW_HEATER__LEVEL_HIGH", "DEW_HEATER__THOLD_DIFF_LOW",
+            "DEW_HEATER__THOLD_DIFF_MED", "DEW_HEATER__THOLD_DIFF_HIGH",
+        )),
     )
     for template, group_id, fields in dependent_groups:
         start = template.index(f'id="{group_id}"')
-        group = template[start:start + 6000]
+        group = template[start:start + 12000]
         assert "tw:hidden" in group
         for field in fields:
             assert f"form_config.{field}" in group
@@ -122,7 +152,7 @@ def test_processing_visibility_groups_cover_complete_fields():
         '<div class="tw:grid tw:grid-cols-1 md:tw:grid-cols-5 tw:gap-3 tw:pt-2">',
         image.index('id="fits-header-settings"'),
     )
-    fits_grid = image[fits_grid_start:fits_grid_start + 6000]
+    fits_grid = image[fits_grid_start:fits_grid_start + 12000]
     for index in range(5):
         assert f"FITSHEADERS__{index}__KEY" in fits_grid
     first_to_second = fits_grid.split("FITSHEADERS__0__KEY", 1)[1].split(
@@ -150,6 +180,8 @@ def test_processing_visibility_uses_hidden_groups_and_preserves_submission_value
         ("updateStartrailsTimelapseVisibility", "STARTRAILS_TIMELAPSE"),
         ("updateLongtermKeogramVisibility", "LONGTERM_KEOGRAM__ENABLE"),
         ("updateStartrailsCircleMaskVisibility", "STARTRAILS__IMAGE_CIRCLE_MASK_ENABLE"),
+        ("updateNightColorVisibility", "USE_NIGHT_COLOR"),
+        ("updateDewHeaterThresholdVisibility", "DEW_HEATER__THOLD_ENABLE"),
     ):
         assert f"function {function_name}()" in config
         assert f"$('#{trigger}').on('change', {function_name});" in config
@@ -183,6 +215,20 @@ def test_processing_visibility_uses_hidden_groups_and_preserves_submission_value
         "LONGTERM_KEOGRAM__MONTH_LABEL_TEMPLATE",
         "LONGTERM_KEOGRAM__PIL_FONT_SIZE",
         "LONGTERM_KEOGRAM__OPENCV_FONT_SCALE",
+        "IMAGE_DENOISE_STRENGTH_DAY",
+        "BILATERAL_SIGMA_COLOR",
+        "BILATERAL_SIGMA_SPACE",
+        "BILATERAL_SIGMA_COLOR_DAY",
+        "BILATERAL_SIGMA_SPACE_DAY",
+        "DEW_HEATER__TEMP_USER_VAR_SLOT",
+        "DEW_HEATER__DEWPOINT_USER_VAR_SLOT",
+        "DEW_HEATER__MANUAL_TARGET",
+        "DEW_HEATER__LEVEL_LOW",
+        "DEW_HEATER__LEVEL_MED",
+        "DEW_HEATER__LEVEL_HIGH",
+        "DEW_HEATER__THOLD_DIFF_LOW",
+        "DEW_HEATER__THOLD_DIFF_MED",
+        "DEW_HEATER__THOLD_DIFF_HIGH",
     ):
         assert f"'{field}'" in config
 

@@ -28,6 +28,10 @@ function createPage(
     startrailsEnabled = false,
     longtermKeogramEnabled = false,
     startrailsCircleMaskEnabled = false,
+    useNightColor = false,
+    dewThresholdEnabled = false,
+    denoiseMethod = 'bilateral',
+    denoiseDayMethod = 'bilateral',
 ) {
     const elements = new Map();
     const $ = (selector) => {
@@ -63,6 +67,10 @@ function createPage(
     $('#STARTRAILS_TIMELAPSE').checked = startrailsEnabled;
     $('#LONGTERM_KEOGRAM__ENABLE').checked = longtermKeogramEnabled;
     $('#STARTRAILS__IMAGE_CIRCLE_MASK_ENABLE').checked = startrailsCircleMaskEnabled;
+    $('#USE_NIGHT_COLOR').checked = useNightColor;
+    $('#DEW_HEATER__THOLD_ENABLE').checked = dewThresholdEnabled;
+    $('#IMAGE_DENOISE').value = denoiseMethod;
+    $('#IMAGE_DENOISE_DAY').value = denoiseDayMethod;
     $('#DETECT_STARS_THOLD').value = '0.55';
     $('#DETECT_STARS_SEP_THOLD').value = '4.5';
     $('#DETECT_STARS_SEP_MAX_RADIUS').value = '9';
@@ -94,6 +102,22 @@ function createPage(
     $('#LONGTERM_KEOGRAM__MONTH_LABEL_TEMPLATE').value = '{month:%B}';
     $('#LONGTERM_KEOGRAM__PIL_FONT_SIZE').value = '32';
     $('#LONGTERM_KEOGRAM__OPENCV_FONT_SCALE').value = '0.8';
+    $('#IMAGE_DENOISE_STRENGTH').value = '4';
+    $('#IMAGE_DENOISE_STRENGTH_DAY').value = '2';
+    $('#BILATERAL_SIGMA_COLOR').value = '10';
+    $('#BILATERAL_SIGMA_SPACE').value = '15';
+    $('#BILATERAL_SIGMA_COLOR_DAY').value = '12';
+    $('#BILATERAL_SIGMA_SPACE_DAY').value = '18';
+    $('#DEW_HEATER__LEVEL_DEF').value = '65';
+    $('#DEW_HEATER__TEMP_USER_VAR_SLOT').value = 'sensor_user_10';
+    $('#DEW_HEATER__DEWPOINT_USER_VAR_SLOT').value = 'sensor_user_2';
+    $('#DEW_HEATER__MANUAL_TARGET').value = '4';
+    $('#DEW_HEATER__LEVEL_LOW').value = '20';
+    $('#DEW_HEATER__LEVEL_MED').value = '50';
+    $('#DEW_HEATER__LEVEL_HIGH').value = '80';
+    $('#DEW_HEATER__THOLD_DIFF_LOW').value = '1';
+    $('#DEW_HEATER__THOLD_DIFF_MED').value = '2';
+    $('#DEW_HEATER__THOLD_DIFF_HIGH').value = '3';
 
     const context = vm.createContext({ $ });
     const stars = extractFunction('applyDetectStarsMethod');
@@ -106,6 +130,11 @@ function createPage(
     const startrails = extractFunction('updateStartrailsTimelapseVisibility');
     const longtermKeogram = extractFunction('updateLongtermKeogramVisibility');
     const startrailsMask = extractFunction('updateStartrailsCircleMaskVisibility');
+    const nightColor = extractFunction('updateNightColorVisibility');
+    const dewThreshold = extractFunction('updateDewHeaterThresholdVisibility');
+    const denoise = extractFunction('updateDenoiseVisibility');
+    const nightDenoise = extractFunction('updateNightDenoiseVisibility');
+    const dayDenoise = extractFunction('updateDayDenoiseVisibility');
     vm.runInContext(`apply = function${stars[0].slice(stars[0].indexOf('('))}`, context);
     vm.runInContext(`circular = function${circular[0].slice(circular[0].indexOf('('))}`, context);
     vm.runInContext(`alignment = function${alignment[0].slice(alignment[0].indexOf('('))}`, context);
@@ -116,11 +145,18 @@ function createPage(
     vm.runInContext(`startrails = function${startrails[0].slice(startrails[0].indexOf('('))}`, context);
     vm.runInContext(`longtermKeogram = function${longtermKeogram[0].slice(longtermKeogram[0].indexOf('('))}`, context);
     vm.runInContext(`startrailsMask = function${startrailsMask[0].slice(startrailsMask[0].indexOf('('))}`, context);
+    vm.runInContext(`nightColor = function${nightColor[0].slice(nightColor[0].indexOf('('))}`, context);
+    vm.runInContext(`dewThreshold = function${dewThreshold[0].slice(dewThreshold[0].indexOf('('))}`, context);
+    vm.runInContext(`updateDenoiseVisibility = function${denoise[0].slice(denoise[0].indexOf('('))}`, context);
+    vm.runInContext(`nightDenoise = function${nightDenoise[0].slice(nightDenoise[0].indexOf('('))}`, context);
+    vm.runInContext(`dayDenoise = function${dayDenoise[0].slice(dayDenoise[0].indexOf('('))}`, context);
     return {
         $, apply: context.apply, circular: context.circular, alignment: context.alignment,
         focus: context.focus, fits: context.fits, imageExport: context.imageExport,
         cameraSqm: context.cameraSqm, startrails: context.startrails,
         longtermKeogram: context.longtermKeogram, startrailsMask: context.startrailsMask,
+        nightColor: context.nightColor, dewThreshold: context.dewThreshold,
+        nightDenoise: context.nightDenoise, dayDenoise: context.dayDenoise,
     };
 }
 
@@ -155,6 +191,19 @@ function savedValues(page) {
         longtermMonthTemplate: page.$('#LONGTERM_KEOGRAM__MONTH_LABEL_TEMPLATE').value,
         longtermPilFont: page.$('#LONGTERM_KEOGRAM__PIL_FONT_SIZE').value,
         longtermOpencvFont: page.$('#LONGTERM_KEOGRAM__OPENCV_FONT_SCALE').value,
+        denoiseStrength: page.$('#IMAGE_DENOISE_STRENGTH').value,
+        denoiseStrengthDay: page.$('#IMAGE_DENOISE_STRENGTH_DAY').value,
+        bilateralColor: page.$('#BILATERAL_SIGMA_COLOR').value,
+        bilateralSpace: page.$('#BILATERAL_SIGMA_SPACE').value,
+        bilateralColorDay: page.$('#BILATERAL_SIGMA_COLOR_DAY').value,
+        bilateralSpaceDay: page.$('#BILATERAL_SIGMA_SPACE_DAY').value,
+        dewDefault: page.$('#DEW_HEATER__LEVEL_DEF').value,
+        dewTempSlot: page.$('#DEW_HEATER__TEMP_USER_VAR_SLOT').value,
+        dewDewpointSlot: page.$('#DEW_HEATER__DEWPOINT_USER_VAR_SLOT').value,
+        dewManual: page.$('#DEW_HEATER__MANUAL_TARGET').value,
+        dewLevelLow: page.$('#DEW_HEATER__LEVEL_LOW').value,
+        dewLevelMed: page.$('#DEW_HEATER__LEVEL_MED').value,
+        dewLevelHigh: page.$('#DEW_HEATER__LEVEL_HIGH').value,
     };
 }
 
@@ -235,6 +284,49 @@ test('circle mask visibility honors its initial disabled state', () => {
     assert.deepEqual(savedValues(page), values);
 });
 
+test('night color, denoise, and dew threshold groups preserve values', () => {
+    const page = createPage(
+        'template', false, false, false, false, '', false, false, false, false,
+        false, true, 'bilateral', 'bilateral',
+    );
+    const values = savedValues(page);
+
+    page.nightColor();
+    page.nightDenoise();
+    page.dayDenoise();
+    page.dewThreshold();
+    assert.equal(page.$('#day-processing-settings').visible, true);
+    assert.equal(page.$('#day-white-balance-settings').visible, true);
+    assert.equal(page.$('#denoise-strength-settings').visible, true);
+    assert.equal(page.$('#bilateral-settings').visible, true);
+    assert.equal(page.$('#denoise-strength-day-settings').visible, true);
+    assert.equal(page.$('#bilateral-settings-day').visible, true);
+    assert.equal(page.$('#dew-heater-sensor-settings').visible, true);
+    assert.equal(page.$('#dew-heater-manual-target-settings').visible, true);
+    assert.equal(page.$('#dew-heater-threshold-settings').visible, true);
+    assert.deepEqual(savedValues(page), values);
+
+    page.$('#USE_NIGHT_COLOR').checked = true;
+    page.$('#DEW_HEATER__THOLD_ENABLE').checked = false;
+    page.$('#IMAGE_DENOISE').value = '';
+    page.$('#IMAGE_DENOISE_DAY').value = 'wavelet';
+    page.nightColor();
+    page.nightDenoise();
+    page.dayDenoise();
+    page.dewThreshold();
+    assert.equal(page.$('#day-processing-settings').visible, false);
+    assert.equal(page.$('#day-white-balance-settings').visible, false);
+    assert.equal(page.$('#denoise-strength-settings').visible, false);
+    assert.equal(page.$('#bilateral-settings').visible, false);
+    assert.equal(page.$('#denoise-strength-day-settings').visible, true);
+    assert.equal(page.$('#bilateral-settings-day').visible, false);
+    assert.equal(page.$('#dew-heater-sensor-settings').visible, false);
+    assert.equal(page.$('#dew-heater-manual-target-settings').visible, false);
+    assert.equal(page.$('#dew-heater-threshold-settings').visible, false);
+    assert.equal(page.$('#DEW_HEATER__LEVEL_DEF').value, values.dewDefault);
+    assert.deepEqual(savedValues(page), values);
+});
+
 test('conditional processing settings survive simulated save and reload', () => {
     const first = createPage('sep', true, true);
     first.apply('sep');
@@ -272,6 +364,14 @@ test('conditional processing settings survive simulated save and reload', () => 
         '#DETECT_STARS_THOLD', '#DETECT_STARS_SEP_THOLD', '#DETECT_STARS_SEP_MAX_RADIUS',
         '#CIRCULAR_DISPLAY__RESOLUTION', '#CIRCULAR_DISPLAY__IMAGE_CIRCLE_DIAMETER',
         '#IMAGE_ALIGN_DETECTSIGMA', '#IMAGE_ALIGN_POINTS', '#IMAGE_ALIGN_SOURCEMINAREA',
+        '#IMAGE_DENOISE_STRENGTH', '#IMAGE_DENOISE_STRENGTH_DAY',
+        '#BILATERAL_SIGMA_COLOR', '#BILATERAL_SIGMA_SPACE',
+        '#BILATERAL_SIGMA_COLOR_DAY', '#BILATERAL_SIGMA_SPACE_DAY',
+        '#DEW_HEATER__TEMP_USER_VAR_SLOT', '#DEW_HEATER__DEWPOINT_USER_VAR_SLOT',
+        '#DEW_HEATER__MANUAL_TARGET', '#DEW_HEATER__LEVEL_LOW',
+        '#DEW_HEATER__LEVEL_MED', '#DEW_HEATER__LEVEL_HIGH',
+        '#DEW_HEATER__THOLD_DIFF_LOW', '#DEW_HEATER__THOLD_DIFF_MED',
+        '#DEW_HEATER__THOLD_DIFF_HIGH',
     ]) {
         assert.equal(reloaded.$(selector).disabled, false);
         assert.equal(reloaded.$(selector).readonly, false);

@@ -1334,18 +1334,12 @@ $('#USE_NIGHT_COLOR').on('change', function() {
     }
 });
 
-// Star detection method - only the threshold for the active method is editable
+// Star detection method - only show controls for the active method
 function applyDetectStarsMethod(val) {
-    var $tmpl = $('#DETECT_STARS_THOLD');
-    var $sep = $('#DETECT_STARS_SEP_THOLD').add($('#DETECT_STARS_SEP_MAX_RADIUS'));
-
-    if (val === 'sep') {
-        $tmpl.attr({'readonly': true, 'disabled': true}).addClass('tw:opacity-50 tw:bg-base-300');
-        $sep.removeAttr('readonly disabled').removeClass('tw:opacity-50 tw:bg-base-300');
-    } else {
-        $sep.attr({'readonly': true, 'disabled': true}).addClass('tw:opacity-50 tw:bg-base-300');
-        $tmpl.removeAttr('readonly disabled').removeClass('tw:opacity-50 tw:bg-base-300');
-    }
+    var useSep = val === 'sep';
+    $('#DETECT_STARS_THOLD_settings').toggleClass('tw:hidden', useSep);
+    $('#DETECT_STARS_SEP_THOLD_settings').toggleClass('tw:hidden', !useSep);
+    $('#DETECT_STARS_SEP_MAX_RADIUS_settings').toggleClass('tw:hidden', !useSep);
 }
 
 $('#DETECT_STARS_METHOD').on('change', function() {
@@ -1730,20 +1724,20 @@ var group_checkbox_fields_image_overlay = [];
 group_on_change('IMAGE_OVERLAY__ENABLE', group_fields_image_overlay, group_checkbox_fields_image_overlay);
 
 
-var group_fields_circular_display= [
-    'CIRCULAR_DISPLAY__RESOLUTION',
-    'CIRCULAR_DISPLAY__IMAGE_CIRCLE_DIAMETER',
-];
+function updateCircularDisplayVisibility() {
+    $('#circular-display-settings').toggleClass(
+        'tw:hidden',
+        !$('#CIRCULAR_DISPLAY__ENABLE').prop('checked')
+    );
+}
 
-var group_checkbox_fields_circular_display = [];
-
-
-group_on_change('CIRCULAR_DISPLAY__ENABLE', group_fields_circular_display, group_checkbox_fields_circular_display);
+$('#CIRCULAR_DISPLAY__ENABLE').on('change', updateCircularDisplayVisibility);
 
 
 $( document ).ready(function() {
     // Star detection method - apply initial state
     applyDetectStarsMethod($('#DETECT_STARS_METHOD').val());
+    updateCircularDisplayVisibility();
 
     // Global timelapse
     if (!$('#TIMELAPSE_ENABLE').prop('checked')) {
@@ -1942,8 +1936,6 @@ $( document ).ready(function() {
     group_on_ready('STARTRAILS_TIMELAPSE', group_fields_st_timelapse, group_checkbox_fields_st_timelapse);
     group_on_ready('FISH2PANO__ENABLE', group_fields_fish2pano, group_checkbox_fields_fish2pano);
     group_on_ready('IMAGE_OVERLAY__ENABLE', group_fields_image_overlay, group_checkbox_fields_image_overlay);
-    group_on_ready('CIRCULAR_DISPLAY__ENABLE', group_fields_circular_display, group_checkbox_fields_circular_display);
-
     // Show FC-37 settings when any sensor slot has FC-37 selected
     function updateFc37Visibility() {
         const sensorSlotIds = [

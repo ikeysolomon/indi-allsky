@@ -45,7 +45,9 @@ def test_bilateral_rows_include_fields_and_start_hidden():
                 rows = parser.fields[field + suffix]
                 assert len(rows) == 1
                 assert rows[0]["id"] == ("bilateral-settings-day" if suffix else "bilateral-settings")
-                assert "tw:hidden" in rows[0]["class"].split()
+                assert "tw:hidden" in rows[0]["class"]
+                if template == "config/image.html":
+                    assert "IMAGE_DENOISE" in rows[0]["class"]
                 assert "style" not in rows[0]
 
 

@@ -42,17 +42,12 @@ function createPage(
                 readonly: false,
                 value: '',
                 visible: true,
-                focused: false,
                 hiddenParents: [],
                 prop(name) {
                     return this[name];
                 },
                 val() {
                     return this.value;
-                },
-                focus() {
-                    this.focused = true;
-                    return this;
                 },
                 parents(selector) {
                     assert.equal(selector, '.tw\\:hidden');
@@ -356,19 +351,18 @@ test('night color, denoise, and dew threshold groups preserve values', () => {
     assert.deepEqual(savedValues(page), values);
 });
 
-test('validation reveals and focuses a field in a hidden group', () => {
+test('validation reveals a field in a hidden group', () => {
     const page = createPage();
     const group = page.$('#denoise-strength-settings');
     const input = page.$('#IMAGE_DENOISE_STRENGTH');
     group.visible = false;
     input.hiddenParents = [group];
 
-    const firstInput = page.reveal({
+    page.reveal({
         IMAGE_DENOISE_STRENGTH: ['Number must be at least 1.'],
     });
 
     assert.equal(group.visible, true);
-    assert.equal(firstInput, input);
 });
 
 test('conditional processing settings survive simulated save and reload', () => {

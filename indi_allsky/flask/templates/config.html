@@ -901,14 +901,11 @@ checkbox_field_names.forEach(item => {
 });
 
 function revealErroredFields(errors) {
-    var firstErrorInput = null;
     Object.keys(errors).forEach((key) => {
         if (key === 'form_global' || !fields[key]) return;
 
         fields[key].input.parents('.tw\\:hidden').removeClass('tw:hidden');
-        if (!firstErrorInput) firstErrorInput = fields[key].input;
     });
-    return firstErrorInput;
 }
 
 

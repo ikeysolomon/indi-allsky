@@ -15,7 +15,7 @@ from wtforms.validators import DataRequired, ValidationError
 from indi_allsky import constants
 from indi_allsky import sensor_slots
 from indi_allsky.devices import sensors
-from indi_allsky.devices.exceptions import SensorException
+from indi_allsky.devices.exceptions import SensorException, SensorReadException
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -225,9 +225,16 @@ def test_worker_initializes_reads_and_falls_back_for_new_devices(monkeypatch):
 
     monkeypatch.setattr(sensors, 'kernel_temp_sensor_ds18x20_w1', Probe)
     namespace = {'__package__': 'indi_allsky', 'constants': constants, 'time': time,
-                 'logger': logging.getLogger('sensor-test')}
-    execute([method('indi_allsky/sensor.py', 'init_sensors', 'SensorWorker'),
-             method('indi_allsky/sensor.py', 'update_sensors', 'SensorWorker')], namespace)
+                 'logger': logging.getLogger('sensor-test'),
+                 'SensorReadException': SensorReadException}
+    sensor_tree = tree('indi_allsky/sensor.py')
+    helpers = [
+        copy.deepcopy(node) for node in sensor_tree.body
+        if isinstance(node, ast.FunctionDef)
+        and node.name in ('_write_sensor_data', '_record_sensor_read_times')
+    ]
+    execute(helpers + [method('indi_allsky/sensor.py', 'init_sensors', 'SensorWorker'),
+                       method('indi_allsky/sensor.py', 'update_sensors', 'SensorWorker')], namespace)
     from multiprocessing import Array
     worker = SimpleNamespace(config={'TEMP_SENSOR': {'G_CLASSNAME': 'kernel_temp_sensor_ds18x20_w1',
         'G_LABEL': 'G probe', 'G_PIN_1': 'D12', 'G_I2C_ADDRESS': '0x60', 'G_USER_VAR_SLOT': 'sensor_user_35',

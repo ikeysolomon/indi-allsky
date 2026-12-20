@@ -42,6 +42,7 @@ from wtforms.validators import NumberRange
 from wtforms.validators import Optional
 #from wtforms.validators import regexp as validator_regexp
 from wtforms.validators import ValidationError
+from wtforms.validators import StopValidation
 from markupsafe import Markup
 
 from sqlalchemy import extract
@@ -3487,6 +3488,13 @@ def SENSOR_USER_VAR_SLOT_validator(form, field):
 
 
 def CLOUDINESS_INDEX_TEMP_validator(form, field):
+    if (field.data in (None, '')
+            and (not field.raw_data or all(value == '' for value in field.raw_data))
+            and not form.TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE.data):
+        field.data = None
+        field.errors = []
+        raise StopValidation()
+
     if not isinstance(field.data, (int, float)) or not math.isfinite(field.data):
         raise ValidationError('Please enter a valid number')
 
@@ -3507,7 +3515,7 @@ def CLOUDINESS_INDEX_OFFSET_validator(form, field):
     CLOUDINESS_INDEX_TEMP_validator(form, field)
 
     if abs(field.data) > 100.0:
-        raise ValidationError('Sky temperature offset must be between -100 and 100 C')
+        raise ValidationError('Index bias offset must be between -100 and 100 C')
 
 
 def _cloudiness_sensor_slots(field):
@@ -5346,7 +5354,7 @@ class IndiAllskyConfigForm(FlaskForm):
     TEMP_SENSOR__FC37_ACTIVE_LOW     = BooleanField('Rain Sensor FC-37 - Invert logic')
     TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE      = BooleanField('Enable Cloudiness Index')
     TEMP_SENSOR__CLOUDINESS_INDEX_SHOW_TUNING = BooleanField('Optional Index Tuning')
-    TEMP_SENSOR__CLOUDINESS_INDEX_SMOOTHING  = BooleanField('Index Smoothing (20% History)', default=False)
+    TEMP_SENSOR__CLOUDINESS_INDEX_SMOOTHING  = BooleanField('Index Smoothing (20% History)')
     TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR      = SelectField('Cloudiness Sensor', choices=[], validators=[CLOUDINESS_INDEX_SENSOR_validator])
     TEMP_SENSOR__CLOUDINESS_INDEX_USE_GROUND_SENSOR = BooleanField('Use External Ambient Sensor')
     TEMP_SENSOR__CLOUDINESS_INDEX_GROUND_SENSOR = SelectField('Ground Temperature Sensor', choices=[], validate_choice=False, validators=[CLOUDINESS_INDEX_GROUND_SENSOR_validator])
@@ -5355,8 +5363,8 @@ class IndiAllskyConfigForm(FlaskForm):
     TEMP_SENSOR__CLOUDINESS_INDEX_CLOUDY_TEMP = FloatField('Cloudy-Sky Reference: Raw MLX Sky Reading', validators=[CLOUDINESS_INDEX_TEMP_validator], widget=NumberInput(step=0.1))
     TEMP_SENSOR__CLOUDINESS_INDEX_CLEAR_GROUND_TEMP = FloatField('Clear-Sky Reference: Ground Reading', validators=[CLOUDINESS_INDEX_TEMP_validator], widget=NumberInput(step=0.1))
     TEMP_SENSOR__CLOUDINESS_INDEX_CLOUDY_GROUND_TEMP = FloatField('Cloudy-Sky Reference: Ground Reading', validators=[CLOUDINESS_INDEX_TEMP_validator], widget=NumberInput(step=0.1))
-    TEMP_SENSOR__CLOUDINESS_INDEX_COEFFICIENT = FloatField('Sky Temperature Coefficient', validators=[CLOUDINESS_INDEX_COEFFICIENT_validator], widget=NumberInput(step=0.05, min=0.05, max=10))
-    TEMP_SENSOR__CLOUDINESS_INDEX_OFFSET      = FloatField('Sky Temperature Offset (C)', validators=[CLOUDINESS_INDEX_OFFSET_validator], widget=NumberInput(step=1, min=-100, max=100))
+    TEMP_SENSOR__CLOUDINESS_INDEX_COEFFICIENT = FloatField('Sky Temperature Scaling (Empirical)', validators=[CLOUDINESS_INDEX_COEFFICIENT_validator], widget=NumberInput(step=0.05, min=0.05, max=10))
+    TEMP_SENSOR__CLOUDINESS_INDEX_OFFSET      = FloatField('Index Bias Offset (°C)', validators=[CLOUDINESS_INDEX_OFFSET_validator], widget=NumberInput(step=1, min=-100, max=100))
     TEMP_SENSOR__OPENWEATHERMAP_APIKEY = PasswordField('OpenWeatherMap API Key', widget=PasswordInput(hide_value=False), validators=[TEMP_SENSOR__OPENWEATHERMAP_APIKEY_validator], render_kw={'autocomplete' : 'new-password'})
     TEMP_SENSOR__WUNDERGROUND_APIKEY = PasswordField('Weather Underground API Key', widget=PasswordInput(hide_value=False), validators=[TEMP_SENSOR__WUNDERGROUND_APIKEY_validator], render_kw={'autocomplete' : 'new-password'})
     TEMP_SENSOR__ASTROSPHERIC_APIKEY = PasswordField('Astrospheric API Key', widget=PasswordInput(hide_value=False), validators=[TEMP_SENSOR__ASTROSPHERIC_APIKEY_validator], render_kw={'autocomplete' : 'new-password'})
@@ -5537,8 +5545,8 @@ class IndiAllskyConfigForm(FlaskForm):
         cloud_sensor_auto_ground_slots = set()
 
         temp_sensors = [
-            (str(data['TEMP_SENSOR__' + letter + '_CLASSNAME']),
-             str(data['TEMP_SENSOR__' + letter + '_USER_VAR_SLOT']))
+            (str(data.get('TEMP_SENSOR__' + letter + '_CLASSNAME', '')),
+             str(data.get('TEMP_SENSOR__' + letter + '_USER_VAR_SLOT', '')))
             for letter in SENSOR_LETTERS
             if not self['TEMP_SENSOR__' + letter + '_CLASSNAME'].process_errors
         ]
@@ -5604,13 +5612,11 @@ class IndiAllskyConfigForm(FlaskForm):
                 self.TEMP_SENSOR__CLOUDINESS_INDEX_CLOUDY_GROUND_TEMP,
             )
             if (all(isinstance(field.data, (int, float)) for field in calibration_fields)
-                    and not self.TEMP_SENSOR__CLOUDINESS_INDEX_COEFFICIENT.errors
-                    and not self.TEMP_SENSOR__CLOUDINESS_INDEX_OFFSET.errors):
+                    and not self.TEMP_SENSOR__CLOUDINESS_INDEX_COEFFICIENT.errors):
                 if not sensors_mapping.validate_cloudiness_calibration(
                         *(field.data for field in calibration_fields),
                         temp_unit=self.TEMP_SENSOR__CLOUDINESS_INDEX_TEMP_UNIT.data,
-                        coefficient=self.TEMP_SENSOR__CLOUDINESS_INDEX_COEFFICIENT.data,
-                        offset=self.TEMP_SENSOR__CLOUDINESS_INDEX_OFFSET.data):
+                        coefficient=self.TEMP_SENSOR__CLOUDINESS_INDEX_COEFFICIENT.data):
                     self.TEMP_SENSOR__CLOUDINESS_INDEX_CLEAR_TEMP.errors.append(
                         'Calculated delta between cloudy and clear references is insufficient; '
                         'the corrected ground-to-sky temperature difference under clear skies must be more than '

@@ -1,11 +1,37 @@
+import logging.config
+import sys
+import types
+
 import pytest
 from unittest.mock import MagicMock, patch
 from flask import Flask
-from indi_allsky.flask.forms import (
-    IndiAllskySetTimezoneForm,
-    IndiAllskyIndiServerChangeForm,
-    IndiAllskyConfigForm,
-)
+
+dbus = types.ModuleType('dbus')
+dbus.__path__ = []
+dbus_exceptions = types.ModuleType('dbus.exceptions')
+
+
+class DBusException(Exception):
+    pass
+
+
+dbus_exceptions.DBusException = DBusException
+dbus.exceptions = dbus_exceptions
+dbus.SystemBus = MagicMock()
+dbus.Interface = MagicMock()
+sys.modules.setdefault('dbus', dbus)
+sys.modules.setdefault('dbus.exceptions', dbus_exceptions)
+
+is_safe_url = types.ModuleType('is_safe_url')
+is_safe_url.is_safe_url = lambda target, allowed_hosts: True
+sys.modules.setdefault('is_safe_url', is_safe_url)
+
+with patch.object(logging.config, 'dictConfig'):
+    from indi_allsky.flask.forms import (
+        IndiAllskySetTimezoneForm,
+        IndiAllskyIndiServerChangeForm,
+        IndiAllskyConfigForm,
+    )
 
 
 @pytest.fixture
@@ -84,14 +110,17 @@ def test_config_form_grouped_choices_are_tuples(test_app):
             assert len(item) == 2
 
 
-def test_cloudiness_chart_choice_is_preserved_and_renders():
+def test_cloudiness_chart_choice_is_preserved_and_renders(test_app):
     from wtforms import Form, SelectField
 
     class ChartForm(Form):
         chart = SelectField(choices=IndiAllskyConfigForm.CUSTOM_CHART_choices)
 
-    form = ChartForm(chart='cloudiness_index')
-    assert form.validate()
-    rendered = form.chart()
-    assert '<optgroup label="Cloud">' in rendered
-    assert 'value="cloudiness_index"' in rendered
+    with test_app.test_request_context():
+        form = ChartForm(chart='cloudiness_index')
+
+        assert form.validate()
+        assert ('cloudiness_index', 'Cloudiness Index') in IndiAllskyConfigForm.CUSTOM_CHART_choices['Cloud']
+        rendered = form.chart()
+        assert '<optgroup label="Cloud">' in rendered
+        assert 'value="cloudiness_index"' in rendered

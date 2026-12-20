@@ -1733,11 +1733,21 @@ function updateCircularDisplayVisibility() {
 
 $('#CIRCULAR_DISPLAY__ENABLE').on('change', updateCircularDisplayVisibility);
 
+function updateImageStackAlignVisibility() {
+    $('#image-stack-align-settings').toggleClass(
+        'tw:hidden',
+        !$('#IMAGE_STACK_ALIGN').prop('checked')
+    );
+}
+
+$('#IMAGE_STACK_ALIGN').on('change', updateImageStackAlignVisibility);
+
 
 $( document ).ready(function() {
     // Star detection method - apply initial state
     applyDetectStarsMethod($('#DETECT_STARS_METHOD').val());
     updateCircularDisplayVisibility();
+    updateImageStackAlignVisibility();
 
     // Global timelapse
     if (!$('#TIMELAPSE_ENABLE').prop('checked')) {

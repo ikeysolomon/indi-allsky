@@ -43,6 +43,22 @@ def test_processing_visibility_groups_cover_complete_fields():
     before_circular = processing[:circular_start]
     assert "CIRCULAR_DISPLAY__ENABLE" in before_circular.split("<!-- Circular Display Options -->")[-1]
 
+    alignment_start = processing.index('id="image-stack-align-settings"')
+    alignment_end = processing.index('<!-- Stack Toggles (Moonmode & Day) -->', alignment_start)
+    alignment = processing[alignment_start:alignment_end]
+    for field in (
+        "IMAGE_ALIGN_DETECTSIGMA",
+        "IMAGE_ALIGN_POINTS",
+        "IMAGE_ALIGN_SOURCEMINAREA",
+    ):
+        assert f"form_config.{field}" in alignment
+    assert "IMAGE_STACK_ALIGN.data" in alignment
+
+    before_alignment = processing[:alignment_start]
+    assert "IMAGE_STACK_ALIGN" in before_alignment.split(
+        "<!-- Image Stacking & Alignment Card -->",
+    )[-1]
+
 
 def test_processing_visibility_uses_hidden_groups_and_preserves_submission_values():
     config = (TEMPLATES / "config.html").read_text(encoding="utf-8")
@@ -52,6 +68,9 @@ def test_processing_visibility_uses_hidden_groups_and_preserves_submission_value
     assert "function updateCircularDisplayVisibility()" in config
     assert "$('#CIRCULAR_DISPLAY__ENABLE').on('change', updateCircularDisplayVisibility);" in config
     assert "updateCircularDisplayVisibility();" in config
+    assert "function updateImageStackAlignVisibility()" in config
+    assert "$('#IMAGE_STACK_ALIGN').on('change', updateImageStackAlignVisibility);" in config
+    assert "updateImageStackAlignVisibility();" in config
     assert "group_on_ready('CIRCULAR_DISPLAY__ENABLE'" not in config
     assert "group_on_change('CIRCULAR_DISPLAY__ENABLE'" not in config
 
@@ -61,6 +80,9 @@ def test_processing_visibility_uses_hidden_groups_and_preserves_submission_value
         "DETECT_STARS_SEP_MAX_RADIUS",
         "CIRCULAR_DISPLAY__RESOLUTION",
         "CIRCULAR_DISPLAY__IMAGE_CIRCLE_DIAMETER",
+        "IMAGE_ALIGN_DETECTSIGMA",
+        "IMAGE_ALIGN_POINTS",
+        "IMAGE_ALIGN_SOURCEMINAREA",
     ):
         assert f"'{field}'" in config
 

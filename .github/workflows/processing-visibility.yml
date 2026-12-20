@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "indi_allsky/flask/templates/config.html"
+      - "indi_allsky/flask/templates/config/camera.html"
+      - "indi_allsky/flask/templates/config/image.html"
       - "indi_allsky/flask/templates/config/processing.html"
       - "tests/flask/processing_visibility.test.cjs"
       - "tests/flask/test_processing_visibility.py"

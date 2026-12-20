@@ -442,7 +442,7 @@
                         {{ form_config.STARTRAILS_TIMELAPSE(class='tw:toggle tw:toggle-primary tw:toggle-sm') }}
                         <div id="STARTRAILS_TIMELAPSE-error" class="tw:text-error tw:text-xs tw:mt-1" style="display: none;"></div>
                     </div>
-                    <div class="tw:flex tw:flex-col tw:gap-1">
+                    <div id="startrails-timelapse-minframes-settings" class="tw:flex tw:flex-col tw:gap-1{% if not form_config.STARTRAILS_TIMELAPSE.data %} tw:hidden{% endif %}">
                         <span class="tw:text-[0.625rem] tw:font-bold tw:uppercase tw:tracking-wider tw:text-base-content/80">{{ form_config.STARTRAILS_TIMELAPSE_MINFRAMES.label.text }}</span>
                         {{ form_config.STARTRAILS_TIMELAPSE_MINFRAMES(class='tw:input tw:input-bordered tw:input-sm tw:h-11 tw:bg-base-100 tw:text-base-content tw:w-full') }}
                         <div id="STARTRAILS_TIMELAPSE_MINFRAMES-error" class="tw:text-error tw:text-xs tw:mt-1" style="display: none;"></div>
@@ -450,12 +450,14 @@
                 </div>
 
                 <!-- Star Trails Circle Mask -->
-                <span class="tw:text-[0.625rem] tw:font-bold tw:uppercase tw:tracking-wider tw:text-base-content/60 tw:mt-2">Star Trails Image Circle Mask</span>
-                <div class="tw:grid tw:grid-cols-1 sm:tw:grid-cols-2 md:tw:grid-cols-4 tw:gap-4 tw:pt-2">
+                <div id="startrails-timelapse-mask-settings" class="{% if not form_config.STARTRAILS_TIMELAPSE.data %}tw:hidden{% endif %}">
+                    <span class="tw:text-[0.625rem] tw:font-bold tw:uppercase tw:tracking-wider tw:text-base-content/60 tw:mt-2">Star Trails Image Circle Mask</span>
+                    <div class="tw:grid tw:grid-cols-1 sm:tw:grid-cols-2 md:tw:grid-cols-4 tw:gap-4 tw:pt-2">
                     <div class="tw:flex tw:items-center tw:justify-between tw:p-3 tw:bg-base-100 tw:rounded-[var(--radius-box)] tw:border tw:border-base-300">
                         <div class="tw:flex tw:flex-col">
                             <span class="tw:text-[0.625rem] tw:font-bold tw:uppercase tw:text-base-content/80">{{ form_config.STARTRAILS__IMAGE_CIRCLE_MASK_ENABLE.label.text }}</span>
                             <span class="tw:text-[0.625rem] tw:text-base-content/40">This may be used to mask text outside the image circle.</span>
+                            </div>
                         </div>
                         {{ form_config.STARTRAILS__IMAGE_CIRCLE_MASK_ENABLE(class='tw:toggle tw:toggle-primary tw:toggle-sm') }}
                         <div id="STARTRAILS__IMAGE_CIRCLE_MASK_ENABLE-error" class="tw:text-error tw:text-xs tw:mt-1" style="display: none;"></div>

@@ -1171,12 +1171,14 @@ $('#DAYTIME_CAPTURE_SAVE').on('change', function() {
 });
 
 
-var group_fields_focus = [
-    'FOCUS_DELAY',
-];
+function updateFocusVisibility() {
+    $('#focus-delay-settings').toggleClass(
+        'tw:hidden',
+        !$('#FOCUS_MODE').prop('checked')
+    );
+}
 
-// Focus mode
-group_on_change('FOCUS_MODE', group_fields_focus, []);
+$('#FOCUS_MODE').on('change', updateFocusVisibility);
 
 
 var group_fields_cooling = [
@@ -1590,60 +1592,22 @@ $('#IMAGE_ASI676MC_REPAIR__ENABLE').on('change', function() {
 });
 
 
-var group_fields_fits = [
-    'IMAGE_SAVE_FITS_PERIOD',
-    'FITSHEADERS__0__KEY',
-    'FITSHEADERS__0__VAL',
-    'FITSHEADERS__1__KEY',
-    'FITSHEADERS__1__VAL',
-    'FITSHEADERS__2__KEY',
-    'FITSHEADERS__2__VAL',
-    'FITSHEADERS__3__KEY',
-    'FITSHEADERS__3__VAL',
-    'FITSHEADERS__4__KEY',
-    'FITSHEADERS__4__VAL',
-];
+function updateFitsVisibility() {
+    var hidden = !$('#IMAGE_SAVE_FITS').prop('checked');
+    $('#fits-pre-dark-settings').toggleClass('tw:hidden', hidden);
+    $('#fits-period-settings').toggleClass('tw:hidden', hidden);
+    $('#fits-header-settings').toggleClass('tw:hidden', hidden);
+}
 
-var group_checkbox_fields_fits = [
-    'IMAGE_SAVE_FITS_PRE_DARK'
-];
+function updateImageExportVisibility() {
+    $('#image-export-settings').toggleClass(
+        'tw:hidden',
+        $('#IMAGE_EXPORT_RAW').val() === ''
+    );
+}
 
-
-// FITS
-group_on_change('IMAGE_SAVE_FITS', group_fields_fits, group_checkbox_fields_fits);
-
-
-var group_fields_export = [
-    'IMAGE_EXPORT_FOLDER',
-];
-
-var group_checkbox_fields_export = [
-    'IMAGE_EXPORT_FLIP_V',
-    'IMAGE_EXPORT_FLIP_H',
-];
-
-// Export
-$('#IMAGE_EXPORT_RAW').on('change', function() {
-    if ($('#IMAGE_EXPORT_RAW').val() == '') {
-        group_fields_export.forEach(item => {
-            $('#' + item).attr({'readonly': true, 'disabled': true});
-            $('#' + item).addClass('tw:opacity-50 tw:bg-base-300 tw:cursor-not-allowed');
-        });
-
-        group_checkbox_fields_export.forEach(item => {
-            $('#' + item).attr({'readonly': true, 'disabled': true});
-        });
-    } else {
-        group_fields_export.forEach(item => {
-            $('#' + item).removeAttr('readonly disabled');
-            $('#' + item).removeClass('tw:opacity-50 tw:bg-base-300 tw:cursor-not-allowed');
-        });
-
-        group_checkbox_fields_export.forEach(item => {
-            $('#' + item).removeAttr('readonly disabled');
-        });
-    }
-});
+$('#IMAGE_SAVE_FITS').on('change', updateFitsVisibility);
+$('#IMAGE_EXPORT_RAW').on('change', updateImageExportVisibility);
 
 
 var group_fields_image_circle_mask= [
@@ -1659,34 +1623,20 @@ var group_checkbox_fields_image_circle_mask = [
 group_on_change('IMAGE_CIRCLE_MASK__ENABLE', group_fields_image_circle_mask, group_checkbox_fields_image_circle_mask);
 
 
-var group_fields_camera_sqm= [
-    'CAMERA_SQM__EXPOSURE',
-    'CAMERA_SQM__GAIN',
-    'CAMERA_SQM__BINNING',
-    'CAMERA_SQM__EXPOSURE_PERIOD',
-    'CAMERA_SQM__MAGNITUDE_OFFSET',
-];
+function updateCameraSqmVisibility() {
+    var hidden = !$('#CAMERA_SQM__ENABLE').prop('checked');
+    $('#camera-sqm-day-settings').toggleClass('tw:hidden', hidden);
+    $('#camera-sqm-settings').toggleClass('tw:hidden', hidden);
+}
 
-var group_checkbox_fields_camera_sqm= [
-    'CAMERA_SQM__ENABLE_DAY'
-];
+function updateStartrailsTimelapseVisibility() {
+    var hidden = !$('#STARTRAILS_TIMELAPSE').prop('checked');
+    $('#startrails-timelapse-minframes-settings').toggleClass('tw:hidden', hidden);
+    $('#startrails-timelapse-mask-settings').toggleClass('tw:hidden', hidden);
+}
 
-group_on_change('CAMERA_SQM__ENABLE', group_fields_camera_sqm, group_checkbox_fields_camera_sqm);
-
-
-var group_fields_st_timelapse = [
-    'STARTRAILS_TIMELAPSE_MINFRAMES',
-    'STARTRAILS__IMAGE_CIRCLE_MASK_DIAMETER',
-    'STARTRAILS__IMAGE_CIRCLE_MASK_BLUR',
-    'STARTRAILS__IMAGE_CIRCLE_MASK_OPACITY',
-];
-
-var group_checkbox_fields_st_timelapse = [
-    'STARTRAILS__IMAGE_CIRCLE_MASK_ENABLE',
-];
-
-
-group_on_change('STARTRAILS_TIMELAPSE', group_fields_st_timelapse, group_checkbox_fields_st_timelapse);
+$('#CAMERA_SQM__ENABLE').on('change', updateCameraSqmVisibility);
+$('#STARTRAILS_TIMELAPSE').on('change', updateStartrailsTimelapseVisibility);
 
 
 var group_fields_fish2pano = [
@@ -1748,6 +1698,11 @@ $( document ).ready(function() {
     applyDetectStarsMethod($('#DETECT_STARS_METHOD').val());
     updateCircularDisplayVisibility();
     updateImageStackAlignVisibility();
+    updateFocusVisibility();
+    updateFitsVisibility();
+    updateImageExportVisibility();
+    updateCameraSqmVisibility();
+    updateStartrailsTimelapseVisibility();
 
     // Global timelapse
     if (!$('#TIMELAPSE_ENABLE').prop('checked')) {
@@ -1763,9 +1718,6 @@ $( document ).ready(function() {
     if (!$('#DAYTIME_CAPTURE_SAVE').prop('checked')) {
         $('#DAYTIME_TIMELAPSE').attr({'readonly': true, 'disabled': true});
     }
-
-    // FOCUS_MODE
-    group_on_ready('FOCUS_MODE', group_fields_focus, []);
 
     // CCD_COOLING
     group_on_ready('CCD_COOLING', group_fields_cooling, []);
@@ -1921,18 +1873,6 @@ $( document ).ready(function() {
     }
 
 
-    if ($('#IMAGE_EXPORT_RAW').val() == '') {
-        group_fields_export.forEach(item => {
-            $('#' + item).attr({'readonly': true, 'disabled': true});
-            $('#' + item).addClass('tw:opacity-50 tw:bg-base-300 tw:cursor-not-allowed');
-        });
-
-        group_checkbox_fields_export.forEach(item => {
-            $('#' + item).attr({'readonly': true, 'disabled': true});
-        });
-    }
-
-
     group_on_ready(
         'IMAGE_ASI676MC_REPAIR__ENABLE',
         group_fields_asi676mc_repair,
@@ -1940,10 +1880,7 @@ $( document ).ready(function() {
     );
     update_asi676mc_gallery_state();
     update_asi676mc_preceding_fits_state();
-    group_on_ready('IMAGE_SAVE_FITS', group_fields_fits, group_checkbox_fields_fits);
     group_on_ready('IMAGE_CIRCLE_MASK__ENABLE', group_fields_image_circle_mask, group_checkbox_fields_image_circle_mask);
-    group_on_ready('CAMERA_SQM__ENABLE', group_fields_camera_sqm, group_checkbox_fields_camera_sqm);
-    group_on_ready('STARTRAILS_TIMELAPSE', group_fields_st_timelapse, group_checkbox_fields_st_timelapse);
     group_on_ready('FISH2PANO__ENABLE', group_fields_fish2pano, group_checkbox_fields_fish2pano);
     group_on_ready('IMAGE_OVERLAY__ENABLE', group_fields_image_overlay, group_checkbox_fields_image_overlay);
     // Show FC-37 settings when any sensor slot has FC-37 selected

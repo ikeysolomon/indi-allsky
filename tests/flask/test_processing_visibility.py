@@ -13,7 +13,11 @@ TEMPLATES = ROOT / "indi_allsky" / "flask" / "templates"
 
 def test_processing_visibility_groups_cover_complete_fields():
     processing = (TEMPLATES / "config" / "processing.html").read_text(encoding="utf-8")
+    camera = (TEMPLATES / "config" / "camera.html").read_text(encoding="utf-8")
+    image = (TEMPLATES / "config" / "image.html").read_text(encoding="utf-8")
     Environment().parse(processing)
+    Environment().parse(camera)
+    Environment().parse(image)
 
     star_groups = (
         ("DETECT_STARS_THOLD_settings", "DETECT_STARS_THOLD", "== 'sep'"),
@@ -59,6 +63,39 @@ def test_processing_visibility_groups_cover_complete_fields():
         "<!-- Image Stacking & Alignment Card -->",
     )[-1]
 
+    dependent_groups = (
+        (camera, "camera-sqm-day-settings", ("CAMERA_SQM__ENABLE_DAY",)),
+        (camera, "camera-sqm-settings", (
+            "CAMERA_SQM__EXPOSURE", "CAMERA_SQM__GAIN", "CAMERA_SQM__BINNING",
+            "CAMERA_SQM__EXPOSURE_PERIOD", "CAMERA_SQM__MAGNITUDE_OFFSET",
+        )),
+        (camera, "focus-delay-settings", ("FOCUS_DELAY",)),
+        (image, "image-export-settings", (
+            "IMAGE_EXPORT_FOLDER", "IMAGE_EXPORT_FLIP_V", "IMAGE_EXPORT_FLIP_H",
+        )),
+        (image, "fits-pre-dark-settings", ("IMAGE_SAVE_FITS_PRE_DARK",)),
+        (image, "fits-period-settings", ("IMAGE_SAVE_FITS_PERIOD",)),
+        (image, "fits-header-settings", tuple(
+            f"FITSHEADERS__{index}__{part}"
+            for index in range(5) for part in ("KEY", "VAL")
+        )),
+        (processing, "startrails-timelapse-minframes-settings", (
+            "STARTRAILS_TIMELAPSE_MINFRAMES",
+        )),
+        (processing, "startrails-timelapse-mask-settings", (
+            "STARTRAILS__IMAGE_CIRCLE_MASK_ENABLE",
+            "STARTRAILS__IMAGE_CIRCLE_MASK_DIAMETER",
+            "STARTRAILS__IMAGE_CIRCLE_MASK_BLUR",
+            "STARTRAILS__IMAGE_CIRCLE_MASK_OPACITY",
+        )),
+    )
+    for template, group_id, fields in dependent_groups:
+        start = template.index(f'id="{group_id}"')
+        group = template[start:start + 6000]
+        assert "tw:hidden" in group
+        for field in fields:
+            assert f"form_config.{field}" in group
+
 
 def test_processing_visibility_uses_hidden_groups_and_preserves_submission_values():
     config = (TEMPLATES / "config.html").read_text(encoding="utf-8")
@@ -71,6 +108,16 @@ def test_processing_visibility_uses_hidden_groups_and_preserves_submission_value
     assert "function updateImageStackAlignVisibility()" in config
     assert "$('#IMAGE_STACK_ALIGN').on('change', updateImageStackAlignVisibility);" in config
     assert "updateImageStackAlignVisibility();" in config
+    for function_name, trigger in (
+        ("updateFocusVisibility", "FOCUS_MODE"),
+        ("updateFitsVisibility", "IMAGE_SAVE_FITS"),
+        ("updateImageExportVisibility", "IMAGE_EXPORT_RAW"),
+        ("updateCameraSqmVisibility", "CAMERA_SQM__ENABLE"),
+        ("updateStartrailsTimelapseVisibility", "STARTRAILS_TIMELAPSE"),
+    ):
+        assert f"function {function_name}()" in config
+        assert f"$('#{trigger}').on('change', {function_name});" in config
+        assert f"{function_name}();" in config
     assert "group_on_ready('CIRCULAR_DISPLAY__ENABLE'" not in config
     assert "group_on_change('CIRCULAR_DISPLAY__ENABLE'" not in config
 
@@ -83,6 +130,18 @@ def test_processing_visibility_uses_hidden_groups_and_preserves_submission_value
         "IMAGE_ALIGN_DETECTSIGMA",
         "IMAGE_ALIGN_POINTS",
         "IMAGE_ALIGN_SOURCEMINAREA",
+        "FOCUS_DELAY",
+        "IMAGE_SAVE_FITS_PERIOD",
+        "IMAGE_EXPORT_FOLDER",
+        "CAMERA_SQM__EXPOSURE",
+        "CAMERA_SQM__GAIN",
+        "CAMERA_SQM__BINNING",
+        "CAMERA_SQM__EXPOSURE_PERIOD",
+        "CAMERA_SQM__MAGNITUDE_OFFSET",
+        "STARTRAILS_TIMELAPSE_MINFRAMES",
+        "STARTRAILS__IMAGE_CIRCLE_MASK_DIAMETER",
+        "STARTRAILS__IMAGE_CIRCLE_MASK_BLUR",
+        "STARTRAILS__IMAGE_CIRCLE_MASK_OPACITY",
     ):
         assert f"'{field}'" in config
 

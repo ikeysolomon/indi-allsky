@@ -17,7 +17,16 @@ function extractFunction(name) {
     return match;
 }
 
-function createPage(method = 'template', circularEnabled = false, alignmentEnabled = false) {
+function createPage(
+    method = 'template',
+    circularEnabled = false,
+    alignmentEnabled = false,
+    focused = false,
+    fitsEnabled = false,
+    exportType = '',
+    cameraSqmEnabled = false,
+    startrailsEnabled = false,
+) {
     const elements = new Map();
     const $ = (selector) => {
         if (!elements.has(selector)) {
@@ -45,6 +54,11 @@ function createPage(method = 'template', circularEnabled = false, alignmentEnabl
     $('#DETECT_STARS_METHOD').value = method;
     $('#CIRCULAR_DISPLAY__ENABLE').checked = circularEnabled;
     $('#IMAGE_STACK_ALIGN').checked = alignmentEnabled;
+    $('#FOCUS_MODE').checked = focused;
+    $('#IMAGE_SAVE_FITS').checked = fitsEnabled;
+    $('#IMAGE_EXPORT_RAW').value = exportType;
+    $('#CAMERA_SQM__ENABLE').checked = cameraSqmEnabled;
+    $('#STARTRAILS_TIMELAPSE').checked = startrailsEnabled;
     $('#DETECT_STARS_THOLD').value = '0.55';
     $('#DETECT_STARS_SEP_THOLD').value = '4.5';
     $('#DETECT_STARS_SEP_MAX_RADIUS').value = '9';
@@ -53,15 +67,48 @@ function createPage(method = 'template', circularEnabled = false, alignmentEnabl
     $('#IMAGE_ALIGN_DETECTSIGMA').value = '5.0';
     $('#IMAGE_ALIGN_POINTS').value = '120';
     $('#IMAGE_ALIGN_SOURCEMINAREA').value = '4';
+    $('#FOCUS_DELAY').value = '2.5';
+    $('#IMAGE_SAVE_FITS_PERIOD').value = '300';
+    $('#IMAGE_SAVE_FITS_PRE_DARK').checked = true;
+    $('#FITSHEADERS__0__KEY').value = 'TEST';
+    $('#FITSHEADERS__0__VAL').value = 'VALUE';
+    $('#IMAGE_EXPORT_FOLDER').value = '/exports';
+    $('#IMAGE_EXPORT_FLIP_V').checked = true;
+    $('#IMAGE_EXPORT_FLIP_H').checked = false;
+    $('#CAMERA_SQM__EXPOSURE').value = '20';
+    $('#CAMERA_SQM__GAIN').value = '1.0';
+    $('#CAMERA_SQM__BINNING').value = '1';
+    $('#CAMERA_SQM__EXPOSURE_PERIOD').value = '300';
+    $('#CAMERA_SQM__MAGNITUDE_OFFSET').value = '0.25';
+    $('#CAMERA_SQM__ENABLE_DAY').checked = false;
+    $('#STARTRAILS_TIMELAPSE_MINFRAMES').value = '10';
+    $('#STARTRAILS__IMAGE_CIRCLE_MASK_ENABLE').checked = true;
+    $('#STARTRAILS__IMAGE_CIRCLE_MASK_DIAMETER').value = '1900';
+    $('#STARTRAILS__IMAGE_CIRCLE_MASK_BLUR').value = '8';
+    $('#STARTRAILS__IMAGE_CIRCLE_MASK_OPACITY').value = '50';
 
     const context = vm.createContext({ $ });
     const stars = extractFunction('applyDetectStarsMethod');
     const circular = extractFunction('updateCircularDisplayVisibility');
     const alignment = extractFunction('updateImageStackAlignVisibility');
+    const focus = extractFunction('updateFocusVisibility');
+    const fits = extractFunction('updateFitsVisibility');
+    const imageExport = extractFunction('updateImageExportVisibility');
+    const cameraSqm = extractFunction('updateCameraSqmVisibility');
+    const startrails = extractFunction('updateStartrailsTimelapseVisibility');
     vm.runInContext(`apply = function${stars[0].slice(stars[0].indexOf('('))}`, context);
     vm.runInContext(`circular = function${circular[0].slice(circular[0].indexOf('('))}`, context);
     vm.runInContext(`alignment = function${alignment[0].slice(alignment[0].indexOf('('))}`, context);
-    return { $, apply: context.apply, circular: context.circular, alignment: context.alignment };
+    vm.runInContext(`focus = function${focus[0].slice(focus[0].indexOf('('))}`, context);
+    vm.runInContext(`fits = function${fits[0].slice(fits[0].indexOf('('))}`, context);
+    vm.runInContext(`imageExport = function${imageExport[0].slice(imageExport[0].indexOf('('))}`, context);
+    vm.runInContext(`cameraSqm = function${cameraSqm[0].slice(cameraSqm[0].indexOf('('))}`, context);
+    vm.runInContext(`startrails = function${startrails[0].slice(startrails[0].indexOf('('))}`, context);
+    return {
+        $, apply: context.apply, circular: context.circular, alignment: context.alignment,
+        focus: context.focus, fits: context.fits, imageExport: context.imageExport,
+        cameraSqm: context.cameraSqm, startrails: context.startrails,
+    };
 }
 
 function savedValues(page) {
@@ -74,6 +121,22 @@ function savedValues(page) {
         detectSigma: page.$('#IMAGE_ALIGN_DETECTSIGMA').value,
         points: page.$('#IMAGE_ALIGN_POINTS').value,
         sourceMinArea: page.$('#IMAGE_ALIGN_SOURCEMINAREA').value,
+        focusDelay: page.$('#FOCUS_DELAY').value,
+        fitsPeriod: page.$('#IMAGE_SAVE_FITS_PERIOD').value,
+        fitsHeaderKey: page.$('#FITSHEADERS__0__KEY').value,
+        fitsHeaderValue: page.$('#FITSHEADERS__0__VAL').value,
+        exportFolder: page.$('#IMAGE_EXPORT_FOLDER').value,
+        exportFlipV: page.$('#IMAGE_EXPORT_FLIP_V').checked,
+        exportFlipH: page.$('#IMAGE_EXPORT_FLIP_H').checked,
+        sqmExposure: page.$('#CAMERA_SQM__EXPOSURE').value,
+        sqmGain: page.$('#CAMERA_SQM__GAIN').value,
+        sqmBinning: page.$('#CAMERA_SQM__BINNING').value,
+        sqmPeriod: page.$('#CAMERA_SQM__EXPOSURE_PERIOD').value,
+        sqmOffset: page.$('#CAMERA_SQM__MAGNITUDE_OFFSET').value,
+        startrailsMinFrames: page.$('#STARTRAILS_TIMELAPSE_MINFRAMES').value,
+        startrailsMaskDiameter: page.$('#STARTRAILS__IMAGE_CIRCLE_MASK_DIAMETER').value,
+        startrailsMaskBlur: page.$('#STARTRAILS__IMAGE_CIRCLE_MASK_BLUR').value,
+        startrailsMaskOpacity: page.$('#STARTRAILS__IMAGE_CIRCLE_MASK_OPACITY').value,
     };
 }
 
@@ -92,6 +155,46 @@ test('star method visibility changes without altering either set of values', () 
     assert.equal(page.$('#DETECT_STARS_SEP_THOLD_settings').visible, false);
     assert.equal(page.$('#DETECT_STARS_SEP_MAX_RADIUS_settings').visible, false);
     assert.deepEqual(savedValues(page), values);
+});
+
+test('existing dependency groups hide and reveal without altering values', () => {
+    const first = createPage('sep', false, false, true, true, 'png', true, true);
+    first.focus();
+    first.fits();
+    first.imageExport();
+    first.cameraSqm();
+    first.startrails();
+    const payload = savedValues(first);
+
+    for (const selector of [
+        '#focus-delay-settings', '#fits-pre-dark-settings', '#fits-period-settings',
+        '#fits-header-settings', '#image-export-settings', '#camera-sqm-day-settings',
+        '#camera-sqm-settings', '#startrails-timelapse-minframes-settings',
+        '#startrails-timelapse-mask-settings',
+    ]) {
+        assert.equal(first.$(selector).visible, true);
+    }
+
+    first.$('#FOCUS_MODE').checked = false;
+    first.$('#IMAGE_SAVE_FITS').checked = false;
+    first.$('#IMAGE_EXPORT_RAW').value = '';
+    first.$('#CAMERA_SQM__ENABLE').checked = false;
+    first.$('#STARTRAILS_TIMELAPSE').checked = false;
+    first.focus();
+    first.fits();
+    first.imageExport();
+    first.cameraSqm();
+    first.startrails();
+
+    for (const selector of [
+        '#focus-delay-settings', '#fits-pre-dark-settings', '#fits-period-settings',
+        '#fits-header-settings', '#image-export-settings', '#camera-sqm-day-settings',
+        '#camera-sqm-settings', '#startrails-timelapse-minframes-settings',
+        '#startrails-timelapse-mask-settings',
+    ]) {
+        assert.equal(first.$(selector).visible, false);
+    }
+    assert.deepEqual(savedValues(first), payload);
 });
 
 test('conditional processing settings survive simulated save and reload', () => {

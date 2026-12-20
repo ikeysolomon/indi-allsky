@@ -900,7 +900,16 @@ checkbox_field_names.forEach(item => {
     };
 });
 
+function revealErroredFields(errors) {
+    var firstErrorInput = null;
+    Object.keys(errors).forEach((key) => {
+        if (key === 'form_global' || !fields[key]) return;
 
+        fields[key].input.parents('.tw\\:hidden').removeClass('tw:hidden');
+        if (!firstErrorInput) firstErrorInput = fields[key].input;
+    });
+    return firstErrorInput;
+}
 
 
 $('#form_config').on('submit', function() {
@@ -973,10 +982,9 @@ $('#form_config').on('submit', function() {
             var errorFieldNames = [];
 
             var firstErrorTab = null;
+            var firstErrorInput = revealErroredFields(errors);
             Object.keys(errors).forEach((key) => {
                 if (key === 'form_global' || !fields[key]) return;
-
-                fields[key].input.parents('.tw\\:hidden').removeClass('tw:hidden');
 
                 var labelText = $("label[for='" + key + "']").first().text().trim() ||
                     fields[key].input.closest('.tw\\:flex, .tw\\:grid, div').find('label').first().text().trim() ||
@@ -1021,6 +1029,7 @@ $('#form_config').on('submit', function() {
                 var $btn = $('[data-tab-target="nav-' + firstErrorTab + '"]');
                 if ($btn.length) $btn[0].click();
             }
+            if (firstErrorInput) firstErrorInput.focus();
         },
     });
 

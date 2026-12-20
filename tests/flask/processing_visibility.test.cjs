@@ -42,11 +42,33 @@ function createPage(
                 readonly: false,
                 value: '',
                 visible: true,
+                focused: false,
+                hiddenParents: [],
                 prop(name) {
                     return this[name];
                 },
                 val() {
                     return this.value;
+                },
+                focus() {
+                    this.focused = true;
+                    return this;
+                },
+                parents() {
+                    const element = this;
+                    return {
+                        removeClass(className) {
+                            for (const parent of element.hiddenParents) {
+                                parent.removeClass(className);
+                            }
+                            return this;
+                        },
+                    };
+                },
+                removeClass(className) {
+                    assert.equal(className, 'tw:hidden');
+                    this.visible = true;
+                    return this;
                 },
                 toggleClass(className, hidden) {
                     assert.equal(className, 'tw:hidden');
@@ -119,7 +141,11 @@ function createPage(
     $('#DEW_HEATER__THOLD_DIFF_MED').value = '2';
     $('#DEW_HEATER__THOLD_DIFF_HIGH').value = '3';
 
-    const context = vm.createContext({ $ });
+    const fields = {
+        IMAGE_DENOISE_STRENGTH: { input: $('#IMAGE_DENOISE_STRENGTH') },
+    };
+    const context = vm.createContext({ $, fields });
+    const reveal = extractFunction('revealErroredFields');
     const stars = extractFunction('applyDetectStarsMethod');
     const circular = extractFunction('updateCircularDisplayVisibility');
     const alignment = extractFunction('updateImageStackAlignVisibility');
@@ -150,6 +176,7 @@ function createPage(
     vm.runInContext(`updateDenoiseVisibility = function${denoise[0].slice(denoise[0].indexOf('('))}`, context);
     vm.runInContext(`nightDenoise = function${nightDenoise[0].slice(nightDenoise[0].indexOf('('))}`, context);
     vm.runInContext(`dayDenoise = function${dayDenoise[0].slice(dayDenoise[0].indexOf('('))}`, context);
+    vm.runInContext(`reveal = function${reveal[0].slice(reveal[0].indexOf('('))}`, context);
     return {
         $, apply: context.apply, circular: context.circular, alignment: context.alignment,
         focus: context.focus, fits: context.fits, imageExport: context.imageExport,
@@ -157,6 +184,7 @@ function createPage(
         longtermKeogram: context.longtermKeogram, startrailsMask: context.startrailsMask,
         nightColor: context.nightColor, dewThreshold: context.dewThreshold,
         nightDenoise: context.nightDenoise, dayDenoise: context.dayDenoise,
+        reveal: context.reveal,
     };
 }
 
@@ -325,6 +353,23 @@ test('night color, denoise, and dew threshold groups preserve values', () => {
     assert.equal(page.$('#dew-heater-threshold-settings').visible, false);
     assert.equal(page.$('#DEW_HEATER__LEVEL_DEF').value, values.dewDefault);
     assert.deepEqual(savedValues(page), values);
+});
+
+test('validation reveals and focuses a field in a hidden group', () => {
+    const page = createPage();
+    const group = page.$('#denoise-strength-settings');
+    const input = page.$('#IMAGE_DENOISE_STRENGTH');
+    group.visible = false;
+    input.hiddenParents = [group];
+
+    const firstInput = page.reveal({
+        IMAGE_DENOISE_STRENGTH: ['Number must be at least 1.'],
+    });
+
+    assert.equal(group.visible, true);
+    assert.equal(firstInput, input);
+    firstInput.focus();
+    assert.equal(input.focused, true);
 });
 
 test('conditional processing settings survive simulated save and reload', () => {

@@ -204,6 +204,7 @@ def test_processing_visibility_uses_hidden_groups_and_preserves_submission_value
     assert "group_on_ready('CIRCULAR_DISPLAY__ENABLE'" not in config
     assert "group_on_change('CIRCULAR_DISPLAY__ENABLE'" not in config
     assert "fields[key].input.parents('.tw\\\\:hidden').removeClass('tw:hidden');" in config
+    assert "if (firstErrorInput) firstErrorInput.focus();" in config
 
     for field in (
         "DETECT_STARS_THOLD",

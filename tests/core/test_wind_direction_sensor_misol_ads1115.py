@@ -390,4 +390,3 @@ def test_deinit_logs_adc_close_failure(caplog):
 
     assert 'Could not close MISOL ADC during shutdown' in caplog.text
     assert sensor.adc is None
-\n

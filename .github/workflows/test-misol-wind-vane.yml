@@ -5,6 +5,11 @@ on:
     paths:
       - 'indi_allsky/devices/sensors/**'
       - 'indi_allsky/sensors_mapping.py'
+      - 'indi_allsky/image.py'
+      - 'indi_allsky/processing.py'
+      - 'indi_allsky/flask/base_views.py'
+      - 'indi_allsky/flask/forms.py'
+      - 'indi_allsky/flask/views.py'
       - 'requirements/requirements_gpio.txt'
       - 'tests/core/test_wind_direction_sensor_misol_ads1115.py'
       - '.github/workflows/test-misol-wind-vane.yml'
@@ -14,6 +19,11 @@ on:
     paths:
       - 'indi_allsky/devices/sensors/**'
       - 'indi_allsky/sensors_mapping.py'
+      - 'indi_allsky/image.py'
+      - 'indi_allsky/processing.py'
+      - 'indi_allsky/flask/base_views.py'
+      - 'indi_allsky/flask/forms.py'
+      - 'indi_allsky/flask/views.py'
       - 'requirements/requirements_gpio.txt'
       - 'tests/core/test_wind_direction_sensor_misol_ads1115.py'
       - '.github/workflows/test-misol-wind-vane.yml'

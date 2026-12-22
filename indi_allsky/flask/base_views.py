@@ -808,7 +808,11 @@ class BaseView(View):
 
 
             try:
-                data['wind_dir'] = self.cardinal_directions[round(data['sensor_user_6'] / (360 / (len(self.cardinal_directions) - 1)))]
+                wind_deg = data['sensor_user_6']
+                if not math.isfinite(wind_deg):
+                    raise ValueError('Non-finite wind direction')
+
+                data['wind_dir'] = self.cardinal_directions[round(wind_deg / (360 / (len(self.cardinal_directions) - 1)))]
             except (IndexError, ValueError, TypeError):
                 data['wind_dir'] = 'Error'
 

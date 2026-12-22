@@ -813,34 +813,23 @@ Returns 7 values
 
 ### MISOL MS-WH-SP-WD Wind Vane (ADS1115)
 
-Select **MISOL MS-WH-SP-WD - ADS1115** in any sensor slot. Set the slot's I2C
-address to the ADS1115 address (normally `0x48`; the DFR0553 address switch
-can select `0x49`). **Pin/Port 1** selects the vane input (`P0`–`P3`).
-**Pin/Port 2** optionally selects the supply-sense input when the ADS1115
-supply-sense jumper is fitted.
+This sensor uses the [misol-wind-vane-ads1115](https://github.com/ikeysolomon/misol-wind-vane-ads1115)
+package (Python 3.11 or later), installed with the GPIO requirements.
 
-When no calibration file exists, the driver uses the published resistor table
-from [misol-wind-vane-ads1115](https://github.com/ikeysolomon/misol-wind-vane-ads1115).
-This is a reference table, not a guarantee of the installed vane's orientation
-or exact resistor values.
+Select **MISOL MS-WH-SP-WD - ADS1115** in any sensor slot.
 
-#### Calibration
+* **I2C address**: the ADS1115 address, normally `0x48`
+* **Pin/Port 1**: vane input, `A0`-`A3`. Blank means `A0`
+* **Pin/Port 2**: supply-sense input if its jumper is fitted, otherwise blank
 
-The driver reads the same `calibration.json` file and JSON structure used by
-the standalone `misol-vane` tool; it does not convert or export calibration
-data. By default, both use `~/.config/misol-vane/calibration.json`. Running
-`misol-vane setup` writes the calibration directly to that file. The running
-sensor checks for file changes and reloads a valid replacement automatically.
+The sensor reads the calibration written by `misol-vane setup`, and settings
+saved in that file replace the ones above. A changed file is reloaded
+automatically. Without a file, the uncalibrated nominal table is used and
+headings may be rotated.
 
-The `MISOL_VANE_CALIBRATION` environment variable and `XDG_CONFIG_HOME`
-override are honoured exactly as in the standalone tool. If Indi-AllSky and
-`misol-vane` run as different OS users, configure the same
-`MISOL_VANE_CALIBRATION` path for both processes. Calibration metadata supplies
-the I2C address, ADC channels, gain, supply voltage and magnetic declination
-when present.
+The default file is `~/.config/misol-vane/calibration.json`. If indi-allsky and
+`misol-vane` run as different users, set `MISOL_VANE_CALIBRATION` to the same
+path for both.
 
-An invalid calibration file prevents sensor initialization; an invalid
-replacement is ignored and the last known-good calibration remains active.
-Removing the file returns the driver to the published nominal table. Wind
-direction is written to Indi-AllSky's existing wind-direction slot and remains
-available through the `{wind_dir}` image-label variable.
+The heading is available through the `{wind_dir}` image label variable, which
+shows `Error` after a fault or failed read.

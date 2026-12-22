@@ -6232,7 +6232,20 @@ class IndiAllskyConfigForm(FlaskForm):
                 continue
 
             c_name = classname_field.data
-            if c_name.startswith('blinka_'):
+            if c_name == 'blinka_wind_direction_sensor_misol_ads1115':
+                # pins are ADS1115 inputs, not board pins
+                for pin_field in (pin_1_field, pin_2_field):
+                    if pin_field.data and pin_field.data.upper() not in ('A0', 'A1', 'A2', 'A3', 'P0', 'P1', 'P2', 'P3'):
+                        pin_field.errors.append('PIN must be blank or A0-A3')
+                        result = False
+
+                try:
+                    import misol_vane.integration  # noqa: F401
+                except ImportError:
+                    classname_field.errors.append('misol-wind-vane python module not installed')
+                    result = False
+
+            elif c_name.startswith('blinka_'):
                 is_pin_required = (
                     c_name.endswith('_spi')
                     or any(c_name.startswith(p) for p in pin_requiring_blinka_prefixes)

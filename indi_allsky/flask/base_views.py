@@ -809,7 +809,7 @@ class BaseView(View):
 
             try:
                 data['wind_dir'] = self.cardinal_directions[round(data['sensor_user_6'] / (360 / (len(self.cardinal_directions) - 1)))]
-            except IndexError:
+            except (IndexError, ValueError):
                 data['wind_dir'] = 'Error'
 
 

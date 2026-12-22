@@ -378,3 +378,16 @@ def test_stored_failed_read_is_skipped():
     # image.py stores None for a failed read; MariaDB rejects NaN in JSON
     slots = [v['slot'] for v in named_sensors(None).values()]
     assert 6 not in slots and 10 not in slots
+
+def test_deinit_logs_adc_close_failure(caplog):
+    sensor = make_sensor()
+
+    def fail_close():
+        raise OSError('device busy')
+
+    sensor.adc.close = fail_close
+    sensor.deinit()
+
+    assert 'Could not close MISOL ADC during shutdown' in caplog.text
+    assert sensor.adc is None
+\n

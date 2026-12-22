@@ -3336,7 +3336,7 @@ class ImageProcessor(object):
         # wind direction
         try:
             label_data['wind_dir'] = self.cardinal_directions[round(self.sensors_user_av[constants.SENSOR_USER_WIND_DIR] / (360 / (len(self.cardinal_directions) - 1)))]
-        except (IndexError, ValueError):  # ValueError: NaN from a sensor fault
+        except (IndexError, ValueError, TypeError):  # ValueError: NaN; TypeError: missing reading
             logger.error('Unable to calculate wind direction')
             label_data['wind_dir'] = 'Error'
 

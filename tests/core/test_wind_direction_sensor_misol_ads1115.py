@@ -250,3 +250,77 @@ def test_fault_values_give_valid_json():
 
     json.dumps(named_sensors(float('nan')), allow_nan=False)
     assert json_safe_values([float('nan'), float('inf'), 0.0]) == [None, None, 0.0]
+
+
+def test_non_direction_sensor_zero_remains_hidden(monkeypatch):
+    from indi_allsky.devices import sensors as indi_allsky_sensors
+    from indi_allsky import constants
+    from indi_allsky.sensors_mapping import format_named_sensors
+
+    class DummyTemperatureSensor:
+        METADATA = {
+            'name': 'Regression temperature sensor',
+            'count': 1,
+            'types': (constants.SENSOR_TEMPERATURE,),
+        }
+
+        @classmethod
+        def get_labels(cls, pin_1_name=''):
+            return ('Temperature',)
+
+    monkeypatch.setattr(
+        indi_allsky_sensors,
+        'test_regression_temperature_sensor',
+        DummyTemperatureSensor,
+        raising=False,
+    )
+    config = {
+        'TEMP_SENSOR': {
+            'A_CLASSNAME': 'test_regression_temperature_sensor',
+            'A_USER_VAR_SLOT': 'sensor_user_10',
+        },
+    }
+    values = [0.0] * 60
+
+    named = format_named_sensors([0.0] * 60, values, config)
+
+    assert 'sensor_a_temperature' not in named
+    assert 'wind_direction' not in named
+
+
+def test_non_finite_values_are_omitted_from_named_sensor_data(monkeypatch):
+    from indi_allsky.devices import sensors as indi_allsky_sensors
+    from indi_allsky import constants
+    from indi_allsky.sensors_mapping import format_named_sensors
+
+    class DummyTemperatureSensor:
+        METADATA = {
+            'name': 'Regression temperature sensor',
+            'count': 2,
+            'types': (constants.SENSOR_TEMPERATURE, constants.SENSOR_TEMPERATURE),
+        }
+
+        @classmethod
+        def get_labels(cls, pin_1_name=''):
+            return ('Probe 1', 'Probe 2')
+
+    monkeypatch.setattr(
+        indi_allsky_sensors,
+        'test_regression_temperature_sensor',
+        DummyTemperatureSensor,
+        raising=False,
+    )
+    config = {
+        'TEMP_SENSOR': {
+            'A_CLASSNAME': 'test_regression_temperature_sensor',
+            'A_USER_VAR_SLOT': 'sensor_user_10',
+        },
+    }
+    values = [0.0] * 60
+    values[10] = float('nan')
+    values[11] = float('inf')
+
+    named = format_named_sensors([0.0] * 60, values, config)
+
+    assert 'sensor_a_probe_1' not in named
+    assert 'sensor_a_probe_2' not in named

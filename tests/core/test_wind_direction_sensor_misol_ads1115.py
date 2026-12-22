@@ -324,3 +324,51 @@ def test_non_finite_values_are_omitted_from_named_sensor_data(monkeypatch):
 
     assert 'sensor_a_probe_1' not in named
     assert 'sensor_a_probe_2' not in named
+
+
+
+def test_initialization_warning_failure_closes_adc(monkeypatch):
+    created = []
+
+    def make_adc(args):
+        adc = FakeADC(args)
+        created.append(adc)
+        return adc
+
+    monkeypatch.setattr(integration, 'make_adc', make_adc)
+
+    def fail_warning(self):
+        raise OSError('calibration file became unreadable')
+
+    monkeypatch.setattr(misol.WindDirectionSensorMisolAds1115, '_warn_if_uncalibrated', fail_warning)
+
+    with pytest.raises(DeviceControlException):
+        make_sensor()
+
+    assert len(created) == 1
+    assert created[0].closed
+
+
+def test_reload_keeps_new_adc_when_old_close_fails():
+    sensor = make_sensor()
+    old_adc = sensor.adc
+
+    def fail_close():
+        raise OSError('device busy')
+
+    old_adc.close = fail_close
+    write_calibration(sensor, rotation=45.0)
+
+    assert sensor.update()['wind_degrees'] == 135.0
+    assert sensor.adc is not old_adc
+
+
+@pytest.mark.parametrize('pin_1,pin_2', [
+    ('notdefined', 'NOTDEFINED'),
+    ('NOTDEFINED', ''),
+])
+def test_notdefined_channels_use_defaults(pin_1, pin_2):
+    sensor = make_sensor(pin_1_name=pin_1, pin_2_name=pin_2)
+
+    assert sensor.adc.args.channel == 0
+    assert sensor.adc.args.supply_channel is None

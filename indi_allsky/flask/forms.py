@@ -6240,6 +6240,25 @@ class IndiAllskyConfigForm(FlaskForm):
                         pin_field.errors.append('PIN must be blank, A0-A3 or P0-P3')
                         result = False
 
+                # A/P labels refer to the same ADS1115 input; blank values use
+                # the driver's defaults (A0 for the vane, no supply channel).
+                valid_channels = ('A0', 'A1', 'A2', 'A3', 'P0', 'P1', 'P2', 'P3')
+                pin_1 = str(pin_1_field.data or '').strip().upper()
+                pin_2 = str(pin_2_field.data or '').strip().upper()
+                if pin_1 == 'NOTDEFINED':
+                    pin_1 = ''
+                if pin_2 == 'NOTDEFINED':
+                    pin_2 = ''
+
+                if pin_1 in valid_channels and pin_2 in valid_channels:
+                    if int(pin_1[1]) == int(pin_2[1]):
+                        pin_2_field.errors.append('Vane and supply-sense inputs must use different ADS1115 channels')
+                        result = False
+                elif not pin_1 and pin_2 in valid_channels:
+                    if int(pin_2[1]) == 0:
+                        pin_2_field.errors.append('Supply-sense input conflicts with the default vane input A0')
+                        result = False
+
                 try:
                     import misol_vane.integration  # noqa: F401
                 except ImportError:

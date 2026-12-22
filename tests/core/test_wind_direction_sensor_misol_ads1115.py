@@ -372,3 +372,9 @@ def test_notdefined_channels_use_defaults(pin_1, pin_2):
 
     assert sensor.adc.args.channel == 0
     assert sensor.adc.args.supply_channel is None
+
+
+def test_stored_failed_read_is_skipped():
+    # image.py stores None for a failed read; MariaDB rejects NaN in JSON
+    slots = [v['slot'] for v in named_sensors(None).values()]
+    assert 6 not in slots and 10 not in slots

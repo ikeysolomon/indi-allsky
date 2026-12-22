@@ -902,14 +902,16 @@ class ImageWorker(Process):
                 else:
                     v_temp = v
 
-                image_add_data['sensor_temp_{0:d}'.format(i)] = v_temp
+                image_add_data['sensor_temp_{0:d}'.format(i)] = None if math.isnan(v_temp) else v_temp  # NaN is invalid JSON
 
 
             for i in range(60):
-                image_add_data['sensor_user_{0:d}'.format(i)] = self.sensors_user_av[i]
+                val = self.sensors_user_av[i]
+                image_add_data['sensor_user_{0:d}'.format(i)] = None if math.isnan(val) else val
 
             for i in range(100, 110):
-                image_add_data['sensor_user_{0:d}'.format(i)] = self.sensors_user_av[i]
+                val = self.sensors_user_av[i]
+                image_add_data['sensor_user_{0:d}'.format(i)] = None if math.isnan(val) else val
 
             image_add_data['temp_display'] = self.config.get('TEMP_DISPLAY', 'c')
             image_add_data['pressure_display'] = self.config.get('PRESSURE_DISPLAY', 'hPa')

@@ -2290,7 +2290,7 @@ class SensorPanelView(TemplateView):
             value = image_data.get(key, 0.0)
 
             default_label = f'User Slot {i}'
-            if show_all or i < 10 or label != default_label or abs(value) > 0.0:
+            if show_all or i < 10 or label != default_label or abs(value or 0.0) > 0.0:
                 user_rows.append({
                     'slot': key,
                     'index': i,
@@ -2306,7 +2306,7 @@ class SensorPanelView(TemplateView):
             # Default naming in capture.py uses "Future Use" for 1..9.
             is_future_use = label.startswith('Future Use')
 
-            if show_all or i == 0 or (not is_future_use) or abs(value) > 0.0:
+            if show_all or i == 0 or (not is_future_use) or abs(value or 0.0) > 0.0:
                 temp_rows.append({
                     'slot': key,
                     'index': i,

@@ -2234,7 +2234,7 @@ class JsonSensorPanelView(JsonView):
             last_update = None
             last_update_age_s = None
 
-        from ..sensors_mapping import format_named_sensors, resolve_temp_unit
+        from ..sensors_mapping import format_named_sensors, json_safe_values, resolve_temp_unit
         image_metadata = self.latest_image_entry.data if self.latest_image_entry and self.latest_image_entry.data else {}
         effective_config = dict(getattr(self, 'indi_allsky_config', {}))
         if 'temp_display' in image_metadata:
@@ -2249,8 +2249,8 @@ class JsonSensorPanelView(JsonView):
             'last_update': last_update,
             'last_update_age_s': last_update_age_s,
             'temp_unit': resolve_temp_unit(effective_config),
-            'sensor_user': sensor_user,
-            'sensor_temp': sensor_temp,
+            'sensor_user': json_safe_values(sensor_user),
+            'sensor_temp': json_safe_values(sensor_temp),
             'sensors': named_sensors,
         }
 

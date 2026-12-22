@@ -3,6 +3,7 @@ Sensor Mapping Helper for indi-allsky.
 Dynamically resolves configured sensor slots into named dictionary entries based on system configuration and sensor metadata.
 """
 import logging
+import math
 from typing import Dict, Any, List
 from datetime import datetime
 from . import constants
@@ -160,6 +161,13 @@ def build_slot_label_map(config: Dict[str, Any]) -> Dict[int, Dict[str, Any]]:
     return slot_map
 
 
+def json_safe_values(values: List[float]) -> List[Any]:
+    """
+    Replaces NaN and infinity (failed sensor reads) with None, which is valid JSON.
+    """
+    return [None if isinstance(v, float) and not math.isfinite(v) else v for v in values]
+
+
 def format_named_sensors(sensor_temp: List[float], sensor_user: List[float], config: Dict[str, Any] = None) -> Dict[str, Any]:
     """
     Formats raw sensor arrays into a dictionary of named sensor objects.
@@ -168,10 +176,20 @@ def format_named_sensors(sensor_temp: List[float], sensor_user: List[float], con
     slot_map = build_slot_label_map(config)
     named_sensors: Dict[str, Any] = {}
 
+    # 0 degrees is due north, so keep it when a direction sensor is configured
+    has_direction_sensor = any(
+        meta["device_class"] == "wind_direction" and meta["key"].startswith("sensor_")
+        for meta in slot_map.values()
+    )
+
     for idx, val in enumerate(sensor_user):
         if idx in slot_map:
             meta = slot_map[idx]
-            if val != 0.0 or idx in (0, 1, 4):
+            if isinstance(val, float) and not math.isfinite(val):
+                continue
+
+            is_direction = has_direction_sensor and meta["device_class"] == "wind_direction"
+            if val != 0.0 or idx in (0, 1, 4) or is_direction:
                 named_sensors[meta["key"]] = {
                     "name": meta["name"],
                     "value": round(val, 2) if isinstance(val, float) else val,
@@ -222,7 +240,7 @@ def get_latest_sensors_payload(config: Dict[str, Any] = None) -> Dict[str, Any]:
         'last_update': last_update,
         'last_update_age_s': last_update_age_s,
         'temp_unit': resolve_temp_unit(effective_config),
-        'sensor_user': sensor_user,
-        'sensor_temp': sensor_temp,
+        'sensor_user': json_safe_values(sensor_user),
+        'sensor_temp': json_safe_values(sensor_temp),
         'sensors': named_sensors,
     }

@@ -4,6 +4,7 @@ A thin adapter over the misol-wind-vane package, which does the calibration
 loading, ADC access and decoding:
 https://github.com/ikeysolomon/misol-wind-vane-ads1115
 """
+import json
 import logging
 
 from .sensorBase import SensorBase
@@ -51,6 +52,7 @@ class WindDirectionSensorMisolAds1115(SensorBase):
             self.calibration_file = integration.default_calibration_path()
             self._token = self._file_token()
             self.vane, self.adc = integration.load_vane(**self._settings)
+            self._warn_if_uncalibrated()
         except Exception as e:
             logger.error('[%s] MISOL wind vane initialization failed: %s', self.name, str(e))
             raise DeviceControlException(str(e)) from e
@@ -62,6 +64,20 @@ class WindDirectionSensorMisolAds1115(SensorBase):
         except OSError:
             return None
         return stat.st_mtime_ns, stat.st_size
+
+
+    def _warn_if_uncalibrated(self):
+        if self.calibration_file.is_file():
+            metadata = json.loads(self.calibration_file.read_text()).get('metadata', {})
+            if metadata.get('table_source') != 'nominal':
+                return
+
+        logger.warning(
+            '[%s] MISOL vane is using the uncalibrated nominal table, headings may be rotated. '
+            'Run misol-vane setup (calibration file: %s)',
+            self.name,
+            self.calibration_file,
+        )
 
 
     def _reload_if_changed(self):
@@ -83,6 +99,11 @@ class WindDirectionSensorMisolAds1115(SensorBase):
         self.adc.close()
         self.vane, self.adc, self._token = vane, adc, token
         logger.info('[%s] Reloaded MISOL calibration', self.name)
+
+        try:
+            self._warn_if_uncalibrated()
+        except (OSError, ValueError) as e:  # file changed again since it was loaded
+            logger.warning('[%s] Could not re-read MISOL calibration: %s', self.name, str(e))
 
 
     def update(self):

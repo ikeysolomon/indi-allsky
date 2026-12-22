@@ -201,3 +201,52 @@ def test_adc_closed_when_reload_fails(broken_vane):
     assert [adc.closed for adc in created] == [True]
     assert sensor.adc is old_adc
     assert not old_adc.closed
+
+
+@pytest.mark.parametrize('metadata,warned', [
+    (None, True),  # no calibration file
+    ({'table_source': 'nominal'}, True),
+    ({}, False),
+])
+def test_uncalibrated_table_is_logged(caplog, metadata, warned):
+    if metadata is not None:
+        data = json.loads(DirectionTable.from_resistances().to_json())
+        data['metadata'] = metadata
+        integration.default_calibration_path().write_text(json.dumps(data))
+
+    make_sensor()
+    assert ('uncalibrated' in caplog.text) is warned
+
+
+def test_warning_after_calibration_is_deleted(caplog):
+    integration.default_calibration_path().write_text(DirectionTable.from_resistances().to_json())
+    sensor = make_sensor()
+    assert 'uncalibrated' not in caplog.text
+    sensor.calibration_file.unlink()
+    sensor.update()
+    assert 'uncalibrated' in caplog.text
+
+
+def named_sensors(heading, classname='blinka_wind_direction_sensor_misol_ads1115'):
+    from indi_allsky.sensors_mapping import format_named_sensors
+
+    config = {'TEMP_SENSOR': {'A_CLASSNAME': classname, 'A_USER_VAR_SLOT': 'sensor_user_10'}}
+    values = [0.0] * 60
+    values[6] = values[10] = heading
+    return format_named_sensors([0.0] * 60, values, config)
+
+
+def test_due_north_is_kept():
+    values = {v['slot']: v['value'] for v in named_sensors(0.0).values()}
+    assert (values[6], values[10]) == (0.0, 0.0)
+
+
+def test_zero_wind_direction_stays_hidden_without_a_vane():
+    assert 6 not in [v['slot'] for v in named_sensors(0.0, classname='').values()]
+
+
+def test_fault_values_give_valid_json():
+    from indi_allsky.sensors_mapping import json_safe_values
+
+    json.dumps(named_sensors(float('nan')), allow_nan=False)
+    assert json_safe_values([float('nan'), float('inf'), 0.0]) == [None, None, 0.0]

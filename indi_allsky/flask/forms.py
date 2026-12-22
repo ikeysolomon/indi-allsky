@@ -4279,6 +4279,9 @@ class IndiAllskyConfigForm(FlaskForm):
         'Rain Sensors' : (
             ('blinka_rain_sensor_fc37', 'FC-37 Rain Sensor - digital (1 slot)'),
         ),
+        'Wind Direction Sensors' : (
+            ('blinka_wind_direction_sensor_misol_ads1115', 'MISOL MS-WH-SP-WD - ADS1115 (1 slot)'),
+        ),
         'Remote' : (
             ('mqtt_broker_sensor', 'MQTT Broker Sensor - (10 slots)'),
         ),

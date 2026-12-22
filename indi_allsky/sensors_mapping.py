@@ -35,6 +35,7 @@ TYPE_UNIT_MAP = {
     constants.SENSOR_LIGHT_LUX: "lx",
     constants.SENSOR_FAN_SPEED: "rpm",
     constants.SENSOR_PERCENTAGE: "%",
+    constants.SENSOR_DIRECTION_AZIMUTH: "°",
 }
 
 TEMP_DISPLAY_UNIT_MAP: Dict[str, str] = {
@@ -65,6 +66,7 @@ TYPE_DEVICE_CLASS_MAP = {
     constants.SENSOR_WIND_SPEED: "wind_speed",
     constants.SENSOR_PRECIPITATION: "precipitation",
     constants.SENSOR_LIGHT_LUX: "illuminance",
+    constants.SENSOR_DIRECTION_AZIMUTH: "wind_direction",
 }
 
 

@@ -1,0 +1,40 @@
+name: Test MISOL wind vane
+
+on:
+  pull_request:
+    paths:
+      - 'indi_allsky/devices/sensors/**'
+      - 'requirements/requirements_gpio.txt'
+      - 'tests/core/test_wind_direction_sensor_misol_ads1115.py'
+      - '.github/workflows/test-misol-wind-vane.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'indi_allsky/devices/sensors/**'
+      - 'requirements/requirements_gpio.txt'
+      - 'tests/core/test_wind_direction_sensor_misol_ads1115.py'
+      - '.github/workflows/test-misol-wind-vane.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install test dependencies and the pinned vane package
+        run: |
+          pip install pytest requests paho-mqtt cryptography
+          grep '^misol-wind-vane' requirements/requirements_gpio.txt > /tmp/misol.txt
+          pip install -r /tmp/misol.txt
+      - name: Run tests
+        run: python -m pytest -v tests/core/test_wind_direction_sensor_misol_ads1115.py

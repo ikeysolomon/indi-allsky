@@ -1,9 +1,14 @@
+import json
 import math
+import sys
 
 import pytest
 
-integration = pytest.importorskip('misol_vane.integration')
+if sys.version_info < (3, 11):
+    pytest.skip('misol-wind-vane requires Python 3.11+', allow_module_level=True)
 
+# a missing package on 3.11+ must fail the run, not skip it
+from misol_vane import integration  # noqa: E402
 from misol_vane.vane import DirectionTable  # noqa: E402
 
 from indi_allsky.devices.exceptions import DeviceControlException  # noqa: E402
@@ -97,3 +102,102 @@ def test_direction_type_maps_to_degrees_and_wind_direction():
     from indi_allsky.sensors_mapping import resolve_type_unit_map, TYPE_DEVICE_CLASS_MAP
     assert resolve_type_unit_map({})[constants.SENSOR_DIRECTION_AZIMUTH] == '°'
     assert TYPE_DEVICE_CLASS_MAP[constants.SENSOR_DIRECTION_AZIMUTH] == 'wind_direction'
+
+
+def write_calibration(sensor, rotation=0.0, **metadata):
+    data = json.loads(DirectionTable.from_resistances().to_json())
+    for entry in data['entries']:
+        entry['heading_deg'] = (entry['heading_deg'] + rotation) % 360.0
+    data['metadata'] = metadata
+    sensor.calibration_file.write_text(json.dumps(data))
+
+
+class SupplyADC(FakeADC):
+    supply = 3.3
+
+    def read_voltage(self, channel):
+        if channel == self.args.supply_channel:
+            return self.supply
+        return self.supply * self.ratio
+
+
+def test_supply_sensing_is_used_and_validated(monkeypatch):
+    monkeypatch.setattr(integration, 'make_adc', SupplyADC)
+    sensor = make_sensor(pin_2_name='A1')
+    assert sensor.adc.args.supply_channel == 1
+
+    sensor.adc.supply = 3.2  # measured value is used, not the assumed 3.3 V
+    assert sensor.update()['wind_degrees'] == 90.0
+
+    sensor.adc.supply = 0.5  # out of range
+    assert math.isnan(sensor.update()['wind_degrees'])
+
+
+def test_supply_channel_cannot_be_vane_channel():
+    with pytest.raises(DeviceControlException):
+        make_sensor(pin_1_name='A1', pin_2_name='A1')
+
+
+def test_calibration_metadata_restores_bus_and_adc_settings():
+    sensor = make_sensor()
+    write_calibration(
+        sensor, bus=3, i2c_address=73, vane_channel=2,
+        supply_sensing_channel=None, full_scale=6.144, supply_voltage=5.0,
+    )
+    sensor.update()
+    args = sensor.adc.args
+    assert (args.bus, args.address, args.channel) == (3, 73, 2)
+    assert (args.full_scale, args.supply_voltage) == (6.144, 5.0)
+
+
+def test_reload_changes_heading():
+    sensor = make_sensor()
+    assert sensor.update()['wind_degrees'] == 90.0
+    write_calibration(sensor, rotation=45.0)
+    assert sensor.update()['wind_degrees'] == 135.0
+
+
+def test_deleted_calibration_falls_back_to_nominal():
+    sensor = make_sensor()
+    write_calibration(sensor, rotation=45.0)
+    assert sensor.update()['wind_degrees'] == 135.0
+    sensor.calibration_file.unlink()
+    assert sensor.update()['wind_degrees'] == 90.0
+
+
+@pytest.fixture
+def broken_vane(monkeypatch):
+    """Fail after the ADC is open, and record every ADC created."""
+    created = []
+
+    def make_adc(args):
+        created.append(FakeADC(args))
+        return created[-1]
+
+    def make_vane(*args):
+        raise RuntimeError('vane setup failed')
+
+    def install():
+        monkeypatch.setattr(integration, 'make_adc', make_adc)
+        monkeypatch.setattr(integration, 'make_vane', make_vane)
+        return created
+
+    return install
+
+
+def test_adc_closed_when_initialization_fails(broken_vane):
+    created = broken_vane()
+    with pytest.raises(DeviceControlException):
+        make_sensor()
+    assert [adc.closed for adc in created] == [True]
+
+
+def test_adc_closed_when_reload_fails(broken_vane):
+    sensor = make_sensor()
+    old_adc = sensor.adc
+    created = broken_vane()
+    write_calibration(sensor, rotation=45.0)
+    assert sensor.update()['wind_degrees'] == 90.0
+    assert [adc.closed for adc in created] == [True]
+    assert sensor.adc is old_adc
+    assert not old_adc.closed

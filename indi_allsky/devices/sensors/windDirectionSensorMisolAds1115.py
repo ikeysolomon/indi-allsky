@@ -54,6 +54,11 @@ class WindDirectionSensorMisolAds1115(SensorBase):
             self.vane, self.adc = integration.load_vane(**self._settings)
             self._warn_if_uncalibrated()
         except Exception as e:
+            if self.adc is not None:
+                try:
+                    self.adc.close()
+                except Exception as close_error:
+                    logger.warning('[%s] Could not close MISOL ADC after initialization failure: %s', self.name, str(close_error))
             logger.error('[%s] MISOL wind vane initialization failed: %s', self.name, str(e))
             raise DeviceControlException(str(e)) from e
 
@@ -68,7 +73,7 @@ class WindDirectionSensorMisolAds1115(SensorBase):
 
     def _warn_if_uncalibrated(self):
         if self.calibration_file.is_file():
-            metadata = json.loads(self.calibration_file.read_text()).get('metadata', {})
+            metadata = json.loads(self.calibration_file.read_text(encoding='utf-8')).get('metadata', {})
             if metadata.get('table_source') != 'nominal':
                 return
 
@@ -96,8 +101,14 @@ class WindDirectionSensorMisolAds1115(SensorBase):
             logger.error('[%s] MISOL calibration reload failed: %s', self.name, str(e))
             return
 
-        self.adc.close()
+        old_adc = self.adc
         self.vane, self.adc, self._token = vane, adc, token
+        if old_adc is not None:
+            try:
+                old_adc.close()
+            except Exception as e:
+                # The new ADC is already active; a failed old-handle close must not discard it.
+                logger.warning('[%s] Could not close previous MISOL ADC after reload: %s', self.name, str(e))
         logger.info('[%s] Reloaded MISOL calibration', self.name)
 
         try:

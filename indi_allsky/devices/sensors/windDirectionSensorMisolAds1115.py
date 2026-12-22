@@ -139,4 +139,9 @@ class WindDirectionSensorMisolAds1115(SensorBase):
 
     def deinit(self):
         if self.adc is not None:
-            self.adc.close()
+            try:
+                self.adc.close()
+            except Exception as e:
+                logger.warning('[%s] Could not close MISOL ADC during shutdown: %s', self.name, str(e))
+            finally:
+                self.adc = None

@@ -6236,7 +6236,7 @@ class IndiAllskyConfigForm(FlaskForm):
                 # pins are ADS1115 inputs, not board pins
                 for pin_field in (pin_1_field, pin_2_field):
                     pin = str(pin_field.data or '').strip().upper()
-                    if pin and pin not in ('A0', 'A1', 'A2', 'A3', 'P0', 'P1', 'P2', 'P3'):
+                    if pin and pin != 'NOTDEFINED' and pin not in ('A0', 'A1', 'A2', 'A3', 'P0', 'P1', 'P2', 'P3'):
                         pin_field.errors.append('PIN must be blank, A0-A3 or P0-P3')
                         result = False
 

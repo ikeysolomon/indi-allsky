@@ -19,7 +19,7 @@ def _channel(value, default):
     if label.lower() in ('', 'notdefined'):
         return default
     if label.upper() not in ('A0', 'A1', 'A2', 'A3', 'P0', 'P1', 'P2', 'P3'):
-        raise ValueError('Pin/Port must be blank or A0-A3, not {0:s}'.format(label))
+        raise ValueError('Pin/Port must be blank, A0-A3 or P0-P3, not {0:s}'.format(label))
     return int(label[1])
 
 

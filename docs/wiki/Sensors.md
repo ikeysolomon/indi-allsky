@@ -814,12 +814,16 @@ Returns 7 values
 ### MISOL MS-WH-SP-WD Wind Vane (ADS1115)
 
 This sensor uses the [misol-wind-vane-ads1115](https://github.com/ikeysolomon/misol-wind-vane-ads1115)
-package (Python 3.11 or later), installed with the GPIO requirements.
+package, installed with the GPIO requirements.
+
+**Compatibility:** this sensor requires Python 3.11 or later. Indi-AllSky itself
+supports Python 3.9 and later, but on 3.9 and 3.10 the package is skipped at
+install time and the sensor cannot be used. Other sensors are not affected.
 
 Select **MISOL MS-WH-SP-WD - ADS1115** in any sensor slot.
 
 * **I2C address**: the ADS1115 address, normally `0x48`
-* **Pin/Port 1**: vane input, `A0`-`A3`. Blank means `A0`
+* **Pin/Port 1**: vane input, `A0`-`A3` (or `P0`-`P3`). Blank means `A0`
 * **Pin/Port 2**: supply-sense input if its jumper is fitted, otherwise blank
 
 The sensor reads the calibration written by `misol-vane setup`, and settings

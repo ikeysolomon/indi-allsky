@@ -13,7 +13,7 @@ from ... import constants
 logger = logging.getLogger('indi_allsky')
 
 
-def _parse_ads1115_channel(value, default):
+def parse_ads1115_channel(value, default):
     """Parse an optional ADS1115 input: A0-A3, P0-P3 or blank."""
     label = str(value or '').strip()
     if label.lower() in ('', 'notdefined'):
@@ -48,8 +48,8 @@ class WindDirectionSensorMisolAds1115(SensorBase):
 
             self._settings = {
                 'address' : int(kwargs.get('i2c_address') or '0x48', 16),
-                'channel' : _parse_ads1115_channel(kwargs.get('pin_1_name'), 0),
-                'supply_channel' : _parse_ads1115_channel(kwargs.get('pin_2_name'), None),
+                'channel' : parse_ads1115_channel(kwargs.get('pin_1_name'), 0),
+                'supply_channel' : parse_ads1115_channel(kwargs.get('pin_2_name'), None),
             }
             self.calibration_file = integration.default_calibration_path()
             self._integration = integration
@@ -117,26 +117,29 @@ class WindDirectionSensorMisolAds1115(SensorBase):
             logger.warning('[%s] Could not re-read MISOL calibration: %s', self.name, str(e))
 
 
-    def update(self):
-        self._reload_if_changed()
-
-        heading = float('nan')  # NaN replaces the last heading on a fault
+    def _read_heading(self):
+        """Heading in degrees, or NaN so a fault replaces the last heading."""
         if self.vane is None:
             logger.error('[%s] MISOL wind vane is not initialized', self.name)
-            return {
-                'wind_degrees' : heading,
-                'data' : (heading,),
-            }
+            return float('nan')
 
         try:
             reading = self.vane.read()
             if reading.fault:
                 logger.warning('[%s] MISOL vane reports %s circuit', self.name, reading.fault)
-            else:
-                heading = reading.heading_deg
-                logger.info('[%s] MISOL wind direction: %.1f degrees', self.name, heading)
+                return float('nan')
+
+            logger.info('[%s] MISOL wind direction: %.1f degrees', self.name, reading.heading_deg)
+            return reading.heading_deg
         except Exception as e:  # catch all, the sensor worker must keep running
             logger.error('[%s] MISOL wind vane read failed: %s', self.name, str(e))
+            return float('nan')
+
+
+    def update(self):
+        self._reload_if_changed()
+
+        heading = self._read_heading()
 
         return {
             'wind_degrees' : heading,

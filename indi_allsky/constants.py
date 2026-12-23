@@ -486,3 +486,6 @@ INDISERVER_GPS_MAP = {
     'indi_simulator_gps'    : 'GPS Simulator',
 }
 
+
+# 16 point compass; N is repeated so 360 degrees maps to north
+CARDINAL_DIRECTIONS = ('N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW', 'N')

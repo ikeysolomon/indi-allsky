@@ -161,13 +161,33 @@ def build_slot_label_map(config: Dict[str, Any]) -> Dict[int, Dict[str, Any]]:
     return slot_map
 
 
+def finite_or_none(value: Optional[float]) -> Optional[float]:
+    """
+    Replaces NaN and infinity (failed sensor reads) with None, which is valid JSON.
+    """
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+
+    return value
+
+
+def wind_direction_label(degrees: Optional[float]) -> Optional[str]:
+    """
+    Converts a heading to a compass point, or None if there is no valid heading.
+    """
+    try:
+        return constants.CARDINAL_DIRECTIONS[round(degrees / 22.5)]
+    except (IndexError, TypeError, ValueError, OverflowError):
+        return None
+
+
 def json_safe_values(
     values: List[Optional[float]],
 ) -> List[Optional[float]]:
     """
-    Replaces NaN and infinity (failed sensor reads) with None, which is valid JSON.
+    Applies finite_or_none() to a list of sensor values.
     """
-    return [None if isinstance(v, float) and not math.isfinite(v) else v for v in values]
+    return [finite_or_none(v) for v in values]
 
 
 def format_named_sensors(

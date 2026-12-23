@@ -6234,12 +6234,12 @@ class IndiAllskyConfigForm(FlaskForm):
             c_name = classname_field.data
             if c_name == 'blinka_wind_direction_sensor_misol_ads1115':
                 # pins are ADS1115 inputs, not board pins
-                from ..devices.sensors.windDirectionSensorMisolAds1115 import parse_ads1115_channel
+                from ..devices.sensors.windDirectionSensorMisolAds1115 import _parse_ads1115_channel
 
                 channels = []
                 for pin_field, default in ((pin_1_field, 0), (pin_2_field, None)):
                     try:
-                        channels.append(parse_ads1115_channel(pin_field.data, default))
+                        channels.append(_parse_ads1115_channel(pin_field.data, default))
                     except ValueError:
                         pin_field.errors.append('PIN must be blank, A0-A3 or P0-P3')
                         result = False

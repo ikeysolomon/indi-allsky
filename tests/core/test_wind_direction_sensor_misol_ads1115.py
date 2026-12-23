@@ -79,7 +79,7 @@ def test_bad_calibration_update_keeps_last_good():
     assert sensor.adc is adc
 
 
-def test_transient_reload_failure_is_retried(monkeypatch):
+def test_transient_reload_failure_is_retried(monkeypatch, caplog):
     sensor = make_sensor()
     old_adc = sensor.adc
     table = DirectionTable.from_resistances().to_json()
@@ -91,6 +91,11 @@ def test_transient_reload_failure_is_retried(monkeypatch):
     monkeypatch.setattr(integration, 'make_adc', fail)
     sensor.update()
     assert sensor.adc is old_adc
+
+    # A valid reading from the old instance must not clear the reload failure.
+    sensor.update()
+    assert sensor.adc is old_adc
+    assert caplog.text.count('MISOL vane load failed') == 1
 
     monkeypatch.setattr(integration, 'make_adc', FakeADC)
     sensor.update()

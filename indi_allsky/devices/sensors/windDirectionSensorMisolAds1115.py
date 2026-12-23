@@ -107,7 +107,7 @@ class WindDirectionSensorMisolAds1115(SensorBase):
 
 
     def _warn_if_uncalibrated(self):
-        if not self._integration.calibration_is_nominal(self.calibration_file):
+        if not self._integration.calibration_is_nominal():
             return
 
         logger.warning(

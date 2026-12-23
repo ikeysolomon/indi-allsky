@@ -813,7 +813,7 @@ class BaseView(View):
                     raise ValueError('Non-finite wind direction')
 
                 data['wind_dir'] = self.cardinal_directions[round(wind_deg / (360 / (len(self.cardinal_directions) - 1)))]
-            except (IndexError, ValueError, TypeError):
+            except (IndexError, ValueError):
                 data['wind_dir'] = 'Error'
 
 

@@ -902,16 +902,14 @@ class ImageWorker(Process):
                 else:
                     v_temp = v
 
-                image_add_data['sensor_temp_{0:d}'.format(i)] = v_temp if math.isfinite(v_temp) else None  # Non-finite values are invalid JSON
+                image_add_data['sensor_temp_{0:d}'.format(i)] = v_temp
 
 
             for i in range(60):
-                val = self.sensors_user_av[i]
-                image_add_data['sensor_user_{0:d}'.format(i)] = val if math.isfinite(val) else None
+                image_add_data['sensor_user_{0:d}'.format(i)] = self.sensors_user_av[i]
 
             for i in range(100, 110):
-                val = self.sensors_user_av[i]
-                image_add_data['sensor_user_{0:d}'.format(i)] = val if math.isfinite(val) else None
+                image_add_data['sensor_user_{0:d}'.format(i)] = self.sensors_user_av[i]
 
             image_add_data['temp_display'] = self.config.get('TEMP_DISPLAY', 'c')
             image_add_data['pressure_display'] = self.config.get('PRESSURE_DISPLAY', 'hPa')

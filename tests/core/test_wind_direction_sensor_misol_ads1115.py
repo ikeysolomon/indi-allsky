@@ -243,13 +243,6 @@ def test_zero_wind_direction_stays_hidden_without_a_vane():
     assert 6 not in [v['slot'] for v in named_sensors(0.0, classname='').values()]
 
 
-def test_fault_values_give_valid_json():
-    from indi_allsky.sensors_mapping import json_safe_values
-
-    json.dumps(named_sensors(float('nan')), allow_nan=False)
-    assert json_safe_values([float('nan'), float('inf'), 0.0]) == [None, None, 0.0]
-
-
 def test_non_direction_sensor_zero_remains_hidden(monkeypatch):
     from indi_allsky.devices import sensors as indi_allsky_sensors
     from indi_allsky import constants
@@ -284,45 +277,6 @@ def test_non_direction_sensor_zero_remains_hidden(monkeypatch):
 
     assert 'sensor_a_temperature' not in named
     assert 'wind_direction' not in named
-
-
-def test_non_finite_values_are_omitted_from_named_sensor_data(monkeypatch):
-    from indi_allsky.devices import sensors as indi_allsky_sensors
-    from indi_allsky import constants
-    from indi_allsky.sensors_mapping import format_named_sensors
-
-    class DummyTemperatureSensor:
-        METADATA = {
-            'name': 'Regression temperature sensor',
-            'count': 2,
-            'types': (constants.SENSOR_TEMPERATURE, constants.SENSOR_TEMPERATURE),
-        }
-
-        @classmethod
-        def get_labels(cls, pin_1_name=''):
-            return ('Probe 1', 'Probe 2')
-
-    monkeypatch.setattr(
-        indi_allsky_sensors,
-        'test_regression_temperature_sensor',
-        DummyTemperatureSensor,
-        raising=False,
-    )
-    config = {
-        'TEMP_SENSOR': {
-            'A_CLASSNAME': 'test_regression_temperature_sensor',
-            'A_USER_VAR_SLOT': 'sensor_user_10',
-        },
-    }
-    values = [0.0] * 60
-    values[10] = float('nan')
-    values[11] = float('inf')
-
-    named = format_named_sensors([0.0] * 60, values, config)
-
-    assert 'sensor_a_probe_1' not in named
-    assert 'sensor_a_probe_2' not in named
-
 
 
 def test_bad_calibration_at_startup_recovers_when_fixed():
@@ -377,11 +331,6 @@ def test_notdefined_channels_use_defaults(pin_1, pin_2):
     assert sensor.adc.args.channel == 0
     assert sensor.adc.args.supply_channel is None
 
-
-def test_stored_failed_read_is_skipped():
-    # image.py stores None for a failed read; MariaDB rejects NaN in JSON
-    slots = [v['slot'] for v in named_sensors(None).values()]
-    assert 6 not in slots and 10 not in slots
 
 def test_deinit_logs_adc_close_failure(caplog):
     sensor = make_sensor()

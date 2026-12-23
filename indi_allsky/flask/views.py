@@ -2234,7 +2234,7 @@ class JsonSensorPanelView(JsonView):
             last_update = None
             last_update_age_s = None
 
-        from ..sensors_mapping import format_named_sensors, json_safe_values, resolve_temp_unit
+        from ..sensors_mapping import format_named_sensors, resolve_temp_unit
         image_metadata = self.latest_image_entry.data if self.latest_image_entry and self.latest_image_entry.data else {}
         effective_config = dict(getattr(self, 'indi_allsky_config', {}))
         if 'temp_display' in image_metadata:
@@ -2249,8 +2249,8 @@ class JsonSensorPanelView(JsonView):
             'last_update': last_update,
             'last_update_age_s': last_update_age_s,
             'temp_unit': resolve_temp_unit(effective_config),
-            'sensor_user': json_safe_values(sensor_user),
-            'sensor_temp': json_safe_values(sensor_temp),
+            'sensor_user': sensor_user,
+            'sensor_temp': sensor_temp,
             'sensors': named_sensors,
         }
 
@@ -2290,7 +2290,7 @@ class SensorPanelView(TemplateView):
             value = image_data.get(key, 0.0)
 
             default_label = f'User Slot {i}'
-            if show_all or i < 10 or label != default_label or abs(value or 0.0) > 0.0:
+            if show_all or i < 10 or label != default_label or abs(value) > 0.0:
                 user_rows.append({
                     'slot': key,
                     'index': i,
@@ -2306,7 +2306,7 @@ class SensorPanelView(TemplateView):
             # Default naming in capture.py uses "Future Use" for 1..9.
             is_future_use = label.startswith('Future Use')
 
-            if show_all or i == 0 or (not is_future_use) or abs(value or 0.0) > 0.0:
+            if show_all or i == 0 or (not is_future_use) or abs(value) > 0.0:
                 temp_rows.append({
                     'slot': key,
                     'index': i,

@@ -3,8 +3,7 @@ Sensor Mapping Helper for indi-allsky.
 Dynamically resolves configured sensor slots into named dictionary entries based on system configuration and sensor metadata.
 """
 import logging
-import math
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List
 from datetime import datetime
 from . import constants
 
@@ -161,20 +160,7 @@ def build_slot_label_map(config: Dict[str, Any]) -> Dict[int, Dict[str, Any]]:
     return slot_map
 
 
-def json_safe_values(
-    values: List[Optional[float]],
-) -> List[Optional[float]]:
-    """
-    Replaces NaN and infinity (failed sensor reads) with None, which is valid JSON.
-    """
-    return [None if isinstance(v, float) and not math.isfinite(v) else v for v in values]
-
-
-def format_named_sensors(
-    sensor_temp: List[Optional[float]],
-    sensor_user: List[Optional[float]],
-    config: Dict[str, Any] = None,
-) -> Dict[str, Any]:
+def format_named_sensors(sensor_temp: List[float], sensor_user: List[float], config: Dict[str, Any] = None) -> Dict[str, Any]:
     """
     Formats raw sensor arrays into a dictionary of named sensor objects.
     """
@@ -191,9 +177,6 @@ def format_named_sensors(
     for idx, val in enumerate(sensor_user):
         if idx in slot_map:
             meta = slot_map[idx]
-            if val is None or (isinstance(val, float) and not math.isfinite(val)):
-                continue
-
             is_direction = has_direction_sensor and meta["device_class"] == "wind_direction"
             if val != 0.0 or idx in (0, 1, 4) or is_direction:
                 named_sensors[meta["key"]] = {
@@ -235,9 +218,8 @@ def get_latest_sensors_payload(config: Dict[str, Any] = None) -> Dict[str, Any]:
             if 'windspeed_display' in data:
                 effective_config['WINDSPEED_DISPLAY'] = data['windspeed_display']
 
-            # None is a failed read
-            sensor_user = [None if v is None else float(v) for v in (data.get(f'sensor_user_{i}', 0.0) for i in range(60))]
-            sensor_temp = [None if v is None else float(v) for v in (data.get(f'sensor_temp_{i}', 0.0) for i in range(60))]
+            sensor_user = [float(data.get(f'sensor_user_{i}', 0.0)) for i in range(60)]
+            sensor_temp = [float(data.get(f'sensor_temp_{i}', 0.0)) for i in range(60)]
     except Exception as e:
         logger.error("Error querying latest sensor image data: %s", e)
 
@@ -247,7 +229,7 @@ def get_latest_sensors_payload(config: Dict[str, Any] = None) -> Dict[str, Any]:
         'last_update': last_update,
         'last_update_age_s': last_update_age_s,
         'temp_unit': resolve_temp_unit(effective_config),
-        'sensor_user': json_safe_values(sensor_user),
-        'sensor_temp': json_safe_values(sensor_temp),
+        'sensor_user': sensor_user,
+        'sensor_temp': sensor_temp,
         'sensors': named_sensors,
     }

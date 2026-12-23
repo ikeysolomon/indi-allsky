@@ -3343,7 +3343,7 @@ class ImageProcessor(object):
                 wind_deg / (360 / (len(self.cardinal_directions) - 1))
             )
             label_data['wind_dir'] = self.cardinal_directions[direction_index]
-        except (IndexError, ValueError, TypeError):  # TypeError: missing reading
+        except (IndexError, ValueError):
             logger.error('Unable to calculate wind direction')
             label_data['wind_dir'] = 'Error'
 

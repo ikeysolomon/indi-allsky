@@ -279,6 +279,29 @@ def test_non_direction_sensor_zero_remains_hidden(monkeypatch):
     assert 'wind_direction' not in named
 
 
+def test_invalid_calibration_at_startup_is_not_reloaded_until_changed(monkeypatch):
+    path = integration.default_calibration_path()
+    path.write_text('{')
+    calls = []
+    original_load_vane = integration.load_vane
+
+    def counted_load_vane(**kwargs):
+        calls.append(kwargs)
+        return original_load_vane(**kwargs)
+
+    monkeypatch.setattr(integration, 'load_vane', counted_load_vane)
+    sensor = make_sensor()
+    assert len(calls) == 1
+
+    sensor.update()
+    sensor.update()
+    assert len(calls) == 1
+
+    path.write_text(DirectionTable.from_resistances().to_json())
+    assert sensor.update()['wind_degrees'] == 90.0
+    assert len(calls) == 2
+
+
 def test_bad_calibration_at_startup_recovers_when_fixed():
     path = integration.default_calibration_path()
     path.write_text('{')

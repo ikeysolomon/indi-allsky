@@ -366,3 +366,38 @@ def test_deinit_logs_adc_close_failure(caplog):
 
     assert 'Could not close MISOL ADC during shutdown' in caplog.text
     assert sensor.adc is None
+
+
+def test_repeated_read_failure_logs_once_with_traceback_and_context(caplog):
+    sensor = make_sensor(pin_1_name='A2', pin_2_name='A1')
+
+    def fail(channel):
+        raise OSError('I2C bus timeout')
+
+    sensor.vane.read = fail
+    sensor.update()
+    sensor.update()
+
+    assert caplog.text.count('MISOL wind vane read failed') == 1
+    assert 'I2C address=0x48' in caplog.text
+    assert 'vane channel=A2' in caplog.text
+    assert 'supply channel=A1' in caplog.text
+    assert 'I2C bus timeout' in caplog.text
+    assert 'Traceback' in caplog.text
+
+
+def test_uninitialized_error_is_not_repeated_after_invalid_startup(caplog):
+    integration.default_calibration_path().write_text('{')
+    sensor = make_sensor()
+
+    sensor.update()
+    sensor.update()
+
+    assert caplog.text.count('MISOL wind vane is not initialized') == 1
+
+    integration.default_calibration_path().write_text(
+        DirectionTable.from_resistances().to_json()
+    )
+    sensor.update()
+
+    assert 'MISOL vane recovered' in caplog.text

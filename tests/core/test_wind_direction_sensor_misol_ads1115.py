@@ -422,7 +422,7 @@ def test_install_defaults_preserves_existing_calibration():
         'full_scale': 4.096,
         'supply_voltage': 3.3,
     }
-    original = json.dumps(data, indent=2) + '\\n'
+    original = json.dumps(data, indent=2) + '\n'
     path.write_text(original)
 
     output = io.StringIO()

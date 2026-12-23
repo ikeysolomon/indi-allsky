@@ -822,11 +822,11 @@ install time and the sensor cannot be used. Other sensors are not affected.
 
 Select **MISOL MS-WH-SP-WD - ADS1115** in any sensor slot.
 
-* **I2C address**: the ADS1115 address, normally `0x48`. Change this field: sensor slots are pre-filled
-  with other addresses (for example `0x77` in slot A and `0x76` in slot B), and without a calibration
-  file the vane cannot be read at the wrong address
-* **Pin/Port 1**: vane input, `A0`-`A3` (or `P0`-`P3`). Blank means `A0`
-* **Pin/Port 2**: supply-sense input if its jumper is fitted, otherwise blank
+Selecting it fills in the usual values below. Check them before saving.
+
+* **I2C address**: the ADS1115 address, `0x48`
+* **Pin/Port 1**: vane input, `A0`-`A3` (or `P0`-`P3`), filled in as `A0`
+* **Pin/Port 2**: supply-sense jumper, filled in as `A1`. Clear it if the jumper is not fitted
 
 The sensor reads the calibration written by `misol-vane setup`, and settings
 saved in that file replace the ones above. A changed file is reloaded

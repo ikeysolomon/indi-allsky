@@ -1966,6 +1966,20 @@ $( document ).ready(function() {
     updateFc37Visibility();
 
 
+    // The slot defaults are board pins and other I2C addresses, so fill in the
+    // MISOL vane's ADS1115 values when it is selected. Saved values are kept on page load.
+    $('#TEMP_SENSOR__A_CLASSNAME, #TEMP_SENSOR__B_CLASSNAME, #TEMP_SENSOR__C_CLASSNAME, #TEMP_SENSOR__D_CLASSNAME, #TEMP_SENSOR__E_CLASSNAME, #TEMP_SENSOR__F_CLASSNAME').on('change', function() {
+        if (this.value !== 'blinka_wind_direction_sensor_misol_ads1115') {
+            return;
+        }
+
+        const prefix = '#' + this.id.replace('CLASSNAME', '');
+        $(prefix + 'I2C_ADDRESS').val('0x48');
+        $(prefix + 'PIN_1').val('A0');  // vane input
+        $(prefix + 'PIN_2').val('A1');  // supply-sense jumper
+    });
+
+
     // Open the camera settings accordion section that matches the selected
     // CAMERA_INTERFACE value, both on page load and when the selection changes.
     // Also shows/hides the MQTT sub-section inside libcamera Settings, which is

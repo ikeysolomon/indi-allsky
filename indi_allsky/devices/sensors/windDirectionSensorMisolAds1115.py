@@ -47,6 +47,7 @@ class WindDirectionSensorMisolAds1115(SensorBase):
         self.adc = None
         self._integration = None
         self._token = None
+        self._invalid_token = object()
 
         # Do not raise: the worker would substitute the simulator, which leaves
         # the wind direction slot at 0.0 (due north)
@@ -93,13 +94,15 @@ class WindDirectionSensorMisolAds1115(SensorBase):
             return  # bad settings or missing package: needs a restart
 
         token = self._file_token()
+        if token == self._invalid_token:
+            return  # unchanged invalid file: do not parse and log it on every update
         if self.vane is not None and token == self._token:
             return
 
         try:
             vane, adc = self._integration.load_vane(**self._settings)
         except ValueError as e:
-            self._token = token  # bad file: wait for it to change again
+            self._invalid_token = token  # retry only after the file changes
             logger.error('[%s] Invalid MISOL calibration or settings: %s', self.name, e)
             return
         except Exception as e:  # catch all, retry on the next update
@@ -108,6 +111,7 @@ class WindDirectionSensorMisolAds1115(SensorBase):
 
         old_adc = self.adc
         self.vane, self.adc, self._token = vane, adc, token
+        self._invalid_token = object()
         if old_adc is not None:
             try:
                 old_adc.close()

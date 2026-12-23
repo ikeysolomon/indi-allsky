@@ -11,7 +11,6 @@ if sys.version_info < (3, 11):
 from misol_vane import integration  # noqa: E402
 from misol_vane.vane import DirectionTable  # noqa: E402
 
-from indi_allsky.devices.exceptions import DeviceControlException  # noqa: E402
 from indi_allsky.devices.sensors import windDirectionSensorMisolAds1115 as misol  # noqa: E402
 
 
@@ -65,9 +64,8 @@ def test_read_error_gives_nan():
 
 
 @pytest.mark.parametrize('settings', [{'pin_1_name': 'D5'}, {'i2c_address': 'zz'}])
-def test_bad_settings_raise_device_exception(settings):
-    with pytest.raises(DeviceControlException):
-        make_sensor(**settings)
+def test_bad_settings_give_nan(settings):
+    assert math.isnan(make_sensor(**settings).update()['wind_degrees'])
 
 
 def test_bad_calibration_update_keeps_last_good():
@@ -134,8 +132,8 @@ def test_supply_sensing_is_used_and_validated(monkeypatch):
 
 
 def test_supply_channel_cannot_be_vane_channel():
-    with pytest.raises(DeviceControlException):
-        make_sensor(pin_1_name='A1', pin_2_name='A1')
+    sensor = make_sensor(pin_1_name='A1', pin_2_name='A1')
+    assert math.isnan(sensor.update()['wind_degrees'])
 
 
 def test_calibration_metadata_restores_bus_and_adc_settings():
@@ -187,8 +185,8 @@ def broken_vane(monkeypatch):
 
 def test_adc_closed_when_initialization_fails(broken_vane):
     created = broken_vane()
-    with pytest.raises(DeviceControlException):
-        make_sensor()
+    sensor = make_sensor()
+    assert sensor.vane is None
     assert [adc.closed for adc in created] == [True]
 
 
@@ -327,26 +325,32 @@ def test_non_finite_values_are_omitted_from_named_sensor_data(monkeypatch):
 
 
 
-def test_initialization_warning_failure_closes_adc(monkeypatch):
-    created = []
+def test_bad_calibration_at_startup_recovers_when_fixed():
+    path = integration.default_calibration_path()
+    path.write_text('{')
+    sensor = make_sensor()
+    result = sensor.update()
+    assert math.isnan(result['wind_degrees']) and math.isnan(result['data'][0])
 
-    def make_adc(args):
-        adc = FakeADC(args)
-        created.append(adc)
-        return adc
+    path.write_text(DirectionTable.from_resistances().to_json())
+    assert sensor.update()['wind_degrees'] == 90.0
 
-    monkeypatch.setattr(integration, 'make_adc', make_adc)
 
-    def fail_warning(self):
-        raise OSError('calibration file became unreadable')
+def test_bus_failure_at_startup_is_retried(monkeypatch):
+    def fail(args):
+        raise OSError('no bus')
 
-    monkeypatch.setattr(misol.WindDirectionSensorMisolAds1115, '_warn_if_uncalibrated', fail_warning)
+    monkeypatch.setattr(integration, 'make_adc', fail)
+    sensor = make_sensor()
+    assert math.isnan(sensor.update()['wind_degrees'])
 
-    with pytest.raises(DeviceControlException):
-        make_sensor()
+    monkeypatch.setattr(integration, 'make_adc', FakeADC)
+    assert sensor.update()['wind_degrees'] == 90.0
 
-    assert len(created) == 1
-    assert created[0].closed
+
+def test_missing_package_gives_nan(monkeypatch):
+    monkeypatch.setitem(sys.modules, 'misol_vane', None)
+    assert math.isnan(make_sensor().update()['wind_degrees'])
 
 
 def test_reload_keeps_new_adc_when_old_close_fails():

@@ -9,7 +9,6 @@ import logging
 
 from .sensorBase import SensorBase
 from ... import constants
-from ..exceptions import DeviceControlException
 
 logger = logging.getLogger('indi_allsky')
 
@@ -39,28 +38,26 @@ class WindDirectionSensorMisolAds1115(SensorBase):
 
         self.vane = None
         self.adc = None
+        self._integration = None
+        self._token = None
 
+        # Do not raise: the worker would substitute the simulator, which leaves
+        # the wind direction slot at 0.0 (due north)
         try:
             from misol_vane import integration
 
-            self._integration = integration
             self._settings = {
                 'address' : int(kwargs.get('i2c_address') or '0x48', 16),
                 'channel' : _channel(kwargs.get('pin_1_name'), 0),
                 'supply_channel' : _channel(kwargs.get('pin_2_name'), None),
             }
             self.calibration_file = integration.default_calibration_path()
-            self._token = self._file_token()
-            self.vane, self.adc = integration.load_vane(**self._settings)
-            self._warn_if_uncalibrated()
+            self._integration = integration
         except Exception as e:
-            if self.adc is not None:
-                try:
-                    self.adc.close()
-                except Exception as close_error:
-                    logger.warning('[%s] Could not close MISOL ADC after initialization failure: %s', self.name, str(close_error))
             logger.error('[%s] MISOL wind vane initialization failed: %s', self.name, str(e))
-            raise DeviceControlException(str(e)) from e
+            return
+
+        self._reload_if_changed()
 
 
     def _file_token(self):
@@ -87,18 +84,21 @@ class WindDirectionSensorMisolAds1115(SensorBase):
 
     def _reload_if_changed(self):
         # token is taken before loading, so a write during the load is seen next time
+        if self._integration is None:
+            return  # bad settings or missing package: needs a restart
+
         token = self._file_token()
-        if token == self._token:
+        if self.vane is not None and token == self._token:
             return
 
         try:
             vane, adc = self._integration.load_vane(**self._settings)
         except ValueError as e:
             self._token = token  # bad file: wait for it to change again
-            logger.error('[%s] Ignoring invalid MISOL calibration: %s', self.name, str(e))
+            logger.error('[%s] Invalid MISOL calibration or settings: %s', self.name, str(e))
             return
         except Exception as e:  # catch all, retry on the next update
-            logger.error('[%s] MISOL calibration reload failed: %s', self.name, str(e))
+            logger.error('[%s] MISOL vane load failed: %s', self.name, str(e))
             return
 
         old_adc = self.adc
@@ -109,7 +109,7 @@ class WindDirectionSensorMisolAds1115(SensorBase):
             except Exception as e:
                 # The new ADC is already active; a failed old-handle close must not discard it.
                 logger.warning('[%s] Could not close previous MISOL ADC after reload: %s', self.name, str(e))
-        logger.info('[%s] Reloaded MISOL calibration', self.name)
+        logger.info('[%s] Loaded MISOL calibration', self.name)
 
         try:
             self._warn_if_uncalibrated()
@@ -121,6 +121,13 @@ class WindDirectionSensorMisolAds1115(SensorBase):
         self._reload_if_changed()
 
         heading = float('nan')  # NaN replaces the last heading on a fault
+        if self.vane is None:
+            logger.error('[%s] MISOL wind vane is not initialized', self.name)
+            return {
+                'wind_degrees' : heading,
+                'data' : (heading,),
+            }
+
         try:
             reading = self.vane.read()
             if reading.fault:

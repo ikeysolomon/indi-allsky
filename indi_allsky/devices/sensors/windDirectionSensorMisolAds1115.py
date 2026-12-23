@@ -48,7 +48,7 @@ class WindDirectionSensorMisolAds1115(SensorBase):
         self._integration = None
         self._token = None
         self._invalid_token = object()
-        self._last_log_state = None
+        self._logged_states = set()
 
         # Do not raise: the worker would substitute the simulator, which leaves
         # the wind direction slot at 0.0 (due north)
@@ -90,10 +90,10 @@ class WindDirectionSensorMisolAds1115(SensorBase):
 
     def _log_state_once(self, level, key, message, *args, **kwargs):
         """Log a fault once until its state changes or a reading recovers."""
-        if key == self._last_log_state:
+        if key in self._logged_states:
             return
 
-        self._last_log_state = key
+        self._logged_states.add(key)
         log_method = getattr(logger, level)
         log_method(message, *args, **kwargs)
 
@@ -156,10 +156,10 @@ class WindDirectionSensorMisolAds1115(SensorBase):
             except Exception as e:
                 # The new ADC is already active; a failed old-handle close must not discard it.
                 logger.warning('[%s] Could not close previous MISOL ADC after reload (%s): %s', self.name, self._diagnostic_context(), e, exc_info=True)
-        if self._last_log_state is not None:
+        if self._logged_states:
             logger.info('[%s] MISOL vane recovered; calibration loaded (%s)',
                         self.name, self._diagnostic_context())
-        self._last_log_state = None
+        self._logged_states.clear()
         logger.info('[%s] Loaded MISOL calibration (%s)',
                     self.name, self._diagnostic_context())
 
@@ -189,10 +189,10 @@ class WindDirectionSensorMisolAds1115(SensorBase):
                 )
                 return float('nan')
 
-            if self._last_log_state is not None:
+            if self._logged_states:
                 logger.info('[%s] MISOL vane recovered; valid heading received (%s)',
                             self.name, self._diagnostic_context())
-            self._last_log_state = None
+            self._logged_states.clear()
             logger.debug('[%s] MISOL wind direction: %.1f degrees',
                          self.name, reading.heading_deg)
             return reading.heading_deg

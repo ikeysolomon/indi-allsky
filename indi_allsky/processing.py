@@ -3339,7 +3339,10 @@ class ImageProcessor(object):
             if not math.isfinite(wind_deg):
                 raise ValueError('Non-finite wind direction')
 
-            label_data['wind_dir'] = self.cardinal_directions[round(wind_deg / (360 / (len(self.cardinal_directions) - 1)))]
+            direction_index = round(
+                wind_deg / (360 / (len(self.cardinal_directions) - 1))
+            )
+            label_data['wind_dir'] = self.cardinal_directions[direction_index]
         except (IndexError, ValueError, TypeError):  # TypeError: missing reading
             logger.error('Unable to calculate wind direction')
             label_data['wind_dir'] = 'Error'

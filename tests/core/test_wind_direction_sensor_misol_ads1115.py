@@ -1,4 +1,5 @@
 import json
+import logging
 import math
 import sys
 
@@ -371,7 +372,7 @@ def test_deinit_logs_adc_close_failure(caplog):
 def test_repeated_read_failure_logs_once_with_traceback_and_context(caplog):
     sensor = make_sensor(pin_1_name='A2', pin_2_name='A1')
 
-    def fail(channel):
+    def fail():
         raise OSError('I2C bus timeout')
 
     sensor.vane.read = fail
@@ -387,6 +388,7 @@ def test_repeated_read_failure_logs_once_with_traceback_and_context(caplog):
 
 
 def test_uninitialized_error_is_not_repeated_after_invalid_startup(caplog):
+    caplog.set_level(logging.INFO)
     integration.default_calibration_path().write_text('{')
     sensor = make_sensor()
 

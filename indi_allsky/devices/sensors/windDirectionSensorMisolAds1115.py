@@ -4,7 +4,6 @@ A thin adapter over the misol-wind-vane package, which does the calibration
 loading, ADC access and decoding:
 https://github.com/ikeysolomon/misol-wind-vane-ads1115
 """
-import json
 import logging
 
 from .sensorBase import SensorBase
@@ -14,13 +13,21 @@ logger = logging.getLogger('indi_allsky')
 
 
 def _parse_ads1115_channel(value, default):
-    """Parse an optional ADS1115 input: A0-A3, P0-P3 or blank."""
-    label = str(value or '').strip()
-    if label.lower() in ('', 'notdefined'):
+    """Normalize blank/NOTDEFINED or A0-A3/P0-P3 names to an integer channel.
+
+    Blank and NOTDEFINED use the supplied default; A and P prefixes are
+    equivalent because both identify the same ADS1115 input number.
+    """
+    channel_name = str(value or '').strip()
+    if channel_name.lower() in ('', 'notdefined'):
         return default
-    if label.upper() not in ('A0', 'A1', 'A2', 'A3', 'P0', 'P1', 'P2', 'P3'):
-        raise ValueError('Pin/Port must be blank, A0-A3 or P0-P3, not {0:s}'.format(label))
-    return int(label[1])
+
+    normalized_name = channel_name.upper()
+    if normalized_name not in ('A0', 'A1', 'A2', 'A3', 'P0', 'P1', 'P2', 'P3'):
+        raise ValueError(
+            'Pin/Port must be blank, A0-A3 or P0-P3, not {0:s}'.format(channel_name)
+        )
+    return int(normalized_name[1])
 
 
 class WindDirectionSensorMisolAds1115(SensorBase):
@@ -54,7 +61,7 @@ class WindDirectionSensorMisolAds1115(SensorBase):
             self.calibration_file = integration.default_calibration_path()
             self._integration = integration
         except Exception as e:
-            logger.error('[%s] MISOL wind vane initialization failed: %s', self.name, str(e))
+            logger.error('[%s] MISOL wind vane initialization failed: %s', self.name, e)
             return
 
         self._reload_if_changed()
@@ -69,10 +76,8 @@ class WindDirectionSensorMisolAds1115(SensorBase):
 
 
     def _warn_if_uncalibrated(self):
-        if self.calibration_file.is_file():
-            metadata = json.loads(self.calibration_file.read_text(encoding='utf-8')).get('metadata', {})
-            if metadata.get('table_source') != 'nominal':
-                return
+        if not self._integration.calibration_is_nominal(self.calibration_file):
+            return
 
         logger.warning(
             '[%s] MISOL vane is using the uncalibrated nominal table, headings may be rotated. '
@@ -95,10 +100,10 @@ class WindDirectionSensorMisolAds1115(SensorBase):
             vane, adc = self._integration.load_vane(**self._settings)
         except ValueError as e:
             self._token = token  # bad file: wait for it to change again
-            logger.error('[%s] Invalid MISOL calibration or settings: %s', self.name, str(e))
+            logger.error('[%s] Invalid MISOL calibration or settings: %s', self.name, e)
             return
         except Exception as e:  # catch all, retry on the next update
-            logger.error('[%s] MISOL vane load failed: %s', self.name, str(e))
+            logger.error('[%s] MISOL vane load failed: %s', self.name, e)
             return
 
         old_adc = self.adc
@@ -108,13 +113,13 @@ class WindDirectionSensorMisolAds1115(SensorBase):
                 old_adc.close()
             except Exception as e:
                 # The new ADC is already active; a failed old-handle close must not discard it.
-                logger.warning('[%s] Could not close previous MISOL ADC after reload: %s', self.name, str(e))
+                logger.warning('[%s] Could not close previous MISOL ADC after reload: %s', self.name, e)
         logger.info('[%s] Loaded MISOL calibration', self.name)
 
         try:
             self._warn_if_uncalibrated()
         except (OSError, ValueError) as e:  # file changed again since it was loaded
-            logger.warning('[%s] Could not re-read MISOL calibration: %s', self.name, str(e))
+            logger.warning('[%s] Could not re-read MISOL calibration: %s', self.name, e)
 
 
     def _read_heading(self):
@@ -132,7 +137,7 @@ class WindDirectionSensorMisolAds1115(SensorBase):
             logger.info('[%s] MISOL wind direction: %.1f degrees', self.name, reading.heading_deg)
             return reading.heading_deg
         except Exception as e:  # catch all, the sensor worker must keep running
-            logger.error('[%s] MISOL wind vane read failed: %s', self.name, str(e))
+            logger.error('[%s] MISOL wind vane read failed: %s', self.name, e)
             return float('nan')
 
 
@@ -152,6 +157,6 @@ class WindDirectionSensorMisolAds1115(SensorBase):
             try:
                 self.adc.close()
             except Exception as e:
-                logger.warning('[%s] Could not close MISOL ADC during shutdown: %s', self.name, str(e))
+                logger.warning('[%s] Could not close MISOL ADC during shutdown: %s', self.name, e)
             finally:
                 self.adc = None

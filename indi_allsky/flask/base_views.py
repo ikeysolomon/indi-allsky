@@ -14,7 +14,6 @@ from pprint import pformat  # noqa: F401
 import ephem
 
 from .. import constants
-from ..sensors_mapping import wind_direction_label
 from .. import asi676mc
 
 from flask import request
@@ -50,7 +49,7 @@ from .miscDb import miscDb
 class BaseView(View):
     decorators = [login_optional]  # auth based on app.config['INDI_ALLSKY_AUTH_ALL_VIEWS']
 
-    cardinal_directions = constants.CARDINAL_DIRECTIONS
+    cardinal_directions = ('N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW', 'N')
 
 
     def __init__(self, **kwargs):
@@ -808,7 +807,14 @@ class BaseView(View):
                 data['fan_status'] = 'Off'
 
 
-            data['wind_dir'] = wind_direction_label(data['sensor_user_6']) or 'Error'
+            try:
+                wind_deg = data['sensor_user_6']
+                if not math.isfinite(wind_deg):
+                    raise ValueError('Non-finite wind direction')
+
+                data['wind_dir'] = self.cardinal_directions[round(wind_deg / (360 / (len(self.cardinal_directions) - 1)))]
+            except (IndexError, ValueError, TypeError):
+                data['wind_dir'] = 'Error'
 
 
             try:

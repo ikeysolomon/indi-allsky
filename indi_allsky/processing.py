@@ -22,7 +22,6 @@ import ephem
 
 from . import constants
 from . import asi676mc
-from .sensors_mapping import wind_direction_label
 
 from . import stretch as stretch_classes
 from .overlay.orb import IndiAllskyOrbGenerator
@@ -94,7 +93,7 @@ class ImageProcessor(object):
     }
 
 
-    cardinal_directions = constants.CARDINAL_DIRECTIONS
+    cardinal_directions = ('N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW', 'N')
 
 
     def __init__(
@@ -3335,12 +3334,18 @@ class ImageProcessor(object):
 
 
         # wind direction
-        wind_dir = wind_direction_label(self.sensors_user_av[constants.SENSOR_USER_WIND_DIR])
-        if wind_dir is None:
-            logger.error('Unable to calculate wind direction')
-            wind_dir = 'Error'
+        try:
+            wind_deg = self.sensors_user_av[constants.SENSOR_USER_WIND_DIR]
+            if not math.isfinite(wind_deg):
+                raise ValueError('Non-finite wind direction')
 
-        label_data['wind_dir'] = wind_dir
+            direction_index = round(
+                wind_deg / (360 / (len(self.cardinal_directions) - 1))
+            )
+            label_data['wind_dir'] = self.cardinal_directions[direction_index]
+        except (IndexError, ValueError, TypeError):  # TypeError: missing reading
+            logger.error('Unable to calculate wind direction')
+            label_data['wind_dir'] = 'Error'
 
 
         label_data['custom_1'] = str(custom_hook_data.get('custom_1', ''))

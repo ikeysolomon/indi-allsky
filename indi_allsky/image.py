@@ -32,7 +32,6 @@ from fractions import Fraction
 
 from . import constants
 from . import asi676mc
-from .sensors_mapping import finite_or_none
 
 from .worker_init import configure_worker_logging
 from .flask import create_app
@@ -903,14 +902,16 @@ class ImageWorker(Process):
                 else:
                     v_temp = v
 
-                image_add_data['sensor_temp_{0:d}'.format(i)] = finite_or_none(v_temp)
+                image_add_data['sensor_temp_{0:d}'.format(i)] = v_temp if math.isfinite(v_temp) else None  # Non-finite values are invalid JSON
 
 
             for i in range(60):
-                image_add_data['sensor_user_{0:d}'.format(i)] = finite_or_none(self.sensors_user_av[i])
+                val = self.sensors_user_av[i]
+                image_add_data['sensor_user_{0:d}'.format(i)] = val if math.isfinite(val) else None
 
             for i in range(100, 110):
-                image_add_data['sensor_user_{0:d}'.format(i)] = finite_or_none(self.sensors_user_av[i])
+                val = self.sensors_user_av[i]
+                image_add_data['sensor_user_{0:d}'.format(i)] = val if math.isfinite(val) else None
 
             image_add_data['temp_display'] = self.config.get('TEMP_DISPLAY', 'c')
             image_add_data['pressure_display'] = self.config.get('PRESSURE_DISPLAY', 'hPa')

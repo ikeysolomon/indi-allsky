@@ -1967,16 +1967,30 @@ $( document ).ready(function() {
 
 
     // The slot defaults are board pins and other I2C addresses, so fill in the
-    // MISOL vane's ADS1115 values when it is selected. Saved values are kept on page load.
+    // MISOL vane's ADS1115 values when it is selected, and put the previous values
+    // back if another sensor is selected. Saved values are kept on page load.
     $('#TEMP_SENSOR__A_CLASSNAME, #TEMP_SENSOR__B_CLASSNAME, #TEMP_SENSOR__C_CLASSNAME, #TEMP_SENSOR__D_CLASSNAME, #TEMP_SENSOR__E_CLASSNAME, #TEMP_SENSOR__F_CLASSNAME').on('change', function() {
-        if (this.value !== 'blinka_wind_direction_sensor_misol_ads1115') {
+        const prefix = '#' + this.id.replace('CLASSNAME', '');
+        const fields = $([prefix + 'I2C_ADDRESS', prefix + 'PIN_1', prefix + 'PIN_2'].join(', '));
+
+        if (this.value === 'blinka_wind_direction_sensor_misol_ads1115') {
+            fields.each(function() {
+                if ($(this).data('before-misol') === undefined) {
+                    $(this).data('before-misol', this.value);
+                }
+            });
+            $(prefix + 'I2C_ADDRESS').val('0x48');
+            $(prefix + 'PIN_1').val('A0');  // vane input
+            $(prefix + 'PIN_2').val('A1');  // supply-sense jumper
             return;
         }
 
-        const prefix = '#' + this.id.replace('CLASSNAME', '');
-        $(prefix + 'I2C_ADDRESS').val('0x48');
-        $(prefix + 'PIN_1').val('A0');  // vane input
-        $(prefix + 'PIN_2').val('A1');  // supply-sense jumper
+        fields.each(function() {
+            const previous = $(this).data('before-misol');
+            if (previous !== undefined) {
+                $(this).val(previous).removeData('before-misol');
+            }
+        });
     });
 
 

@@ -13,7 +13,7 @@ from ... import constants
 logger = logging.getLogger('indi_allsky')
 
 
-def parse_ads1115_channel(value, default):
+def _parse_ads1115_channel(value, default):
     """Parse an optional ADS1115 input: A0-A3, P0-P3 or blank."""
     label = str(value or '').strip()
     if label.lower() in ('', 'notdefined'):
@@ -48,8 +48,8 @@ class WindDirectionSensorMisolAds1115(SensorBase):
 
             self._settings = {
                 'address' : int(kwargs.get('i2c_address') or '0x48', 16),
-                'channel' : parse_ads1115_channel(kwargs.get('pin_1_name'), 0),
-                'supply_channel' : parse_ads1115_channel(kwargs.get('pin_2_name'), None),
+                'channel' : _parse_ads1115_channel(kwargs.get('pin_1_name'), 0),
+                'supply_channel' : _parse_ads1115_channel(kwargs.get('pin_2_name'), None),
             }
             self.calibration_file = integration.default_calibration_path()
             self._integration = integration

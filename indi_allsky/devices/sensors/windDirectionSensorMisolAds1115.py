@@ -193,12 +193,15 @@ class WindDirectionSensorMisolAds1115(SensorBase):
                 )
                 return float('nan')
 
-            # a good reading does not fix a broken file, the old calibration is still in use
-            invalid_file = {k for k in self._logged_states if k[0] == 'invalid_calibration'}
-            if self._logged_states - invalid_file:
+            # A successful reading from the old vane does not mean a failed reload recovered.
+            reload_failures = {
+                key for key in self._logged_states
+                if isinstance(key, tuple) and key[0] in ('invalid_calibration', 'load_failure')
+            }
+            if self._logged_states - reload_failures:
                 logger.info('[%s] MISOL vane recovered; valid heading received (%s)',
                             self.name, self._diagnostic_context())
-            self._logged_states = invalid_file
+            self._logged_states = reload_failures
             logger.debug('[%s] MISOL wind direction: %.1f degrees',
                          self.name, reading.heading_deg)
             return reading.heading_deg

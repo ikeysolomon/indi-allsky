@@ -161,14 +161,20 @@ def build_slot_label_map(config: Dict[str, Any]) -> Dict[int, Dict[str, Any]]:
     return slot_map
 
 
-def json_safe_values(values: List[Optional[float]]) -> List[Optional[float]]:
+def json_safe_values(
+    values: List[Optional[float]],
+) -> List[Optional[float]]:
     """
     Replaces NaN and infinity (failed sensor reads) with None, which is valid JSON.
     """
     return [None if isinstance(v, float) and not math.isfinite(v) else v for v in values]
 
 
-def format_named_sensors(sensor_temp: List[Optional[float]], sensor_user: List[Optional[float]], config: Dict[str, Any] = None) -> Dict[str, Any]:
+def format_named_sensors(
+    sensor_temp: List[Optional[float]],
+    sensor_user: List[Optional[float]],
+    config: Dict[str, Any] = None,
+) -> Dict[str, Any]:
     """
     Formats raw sensor arrays into a dictionary of named sensor objects.
     """

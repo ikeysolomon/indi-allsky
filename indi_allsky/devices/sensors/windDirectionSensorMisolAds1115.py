@@ -53,7 +53,11 @@ class WindDirectionSensorMisolAds1115(SensorBase):
         # Do not raise: the worker would substitute the simulator, which leaves
         # the wind direction slot at 0.0 (due north)
         try:
+            from misol_vane import ADS1115Error
             from misol_vane import integration
+
+            # wiring faults and timeouts reported by the ADC, which do not need a traceback
+            self._adc_error = ADS1115Error
 
             self._settings = {
                 'address' : int(kwargs.get('i2c_address') or '0x48', 16),
@@ -189,18 +193,21 @@ class WindDirectionSensorMisolAds1115(SensorBase):
                 )
                 return float('nan')
 
-            if self._logged_states:
+            # a good reading does not fix a broken file, the old calibration is still in use
+            invalid_file = {k for k in self._logged_states if k[0] == 'invalid_calibration'}
+            if self._logged_states - invalid_file:
                 logger.info('[%s] MISOL vane recovered; valid heading received (%s)',
                             self.name, self._diagnostic_context())
-            self._logged_states.clear()
+            self._logged_states = invalid_file
             logger.debug('[%s] MISOL wind direction: %.1f degrees',
                          self.name, reading.heading_deg)
             return reading.heading_deg
         except Exception as e:  # catch all, the sensor worker must keep running
             self._log_state_once(
-                'error', ('read_failure', type(e), str(e)),
+                'error', ('read_failure', type(e)),  # messages can include a varying voltage
                 '[%s] MISOL wind vane read failed (%s): %s',
-                self.name, self._diagnostic_context(), e, exc_info=True,
+                self.name, self._diagnostic_context(), e,
+                exc_info=not isinstance(e, self._adc_error),
             )
             return float('nan')
 

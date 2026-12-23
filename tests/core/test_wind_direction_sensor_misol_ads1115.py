@@ -431,3 +431,39 @@ def test_install_defaults_preserves_existing_calibration():
 
     assert path.read_text() == original
     assert 'was not overwritten' in output.getvalue()
+
+
+def test_broken_calibration_edit_is_not_reported_as_recovered(caplog):
+    sensor = make_sensor()
+    sensor.calibration_file.parent.mkdir(parents=True, exist_ok=True)
+    sensor.calibration_file.write_text('{')
+
+    with caplog.at_level('INFO', logger='indi_allsky'):
+        sensor.update()
+        sensor.update()
+
+    assert caplog.text.count('Invalid MISOL calibration') == 1
+    assert 'recovered' not in caplog.text
+
+
+def test_varying_supply_fault_is_logged_once_without_traceback(monkeypatch, caplog):
+    class NoisySupply(FakeADC):
+        voltage = 0.01
+
+        def read_voltage(self, channel):
+            if channel != 1:
+                return super().read_voltage(channel)
+
+            self.voltage += 0.001
+            return self.voltage
+
+    monkeypatch.setattr(integration, 'make_adc', NoisySupply)
+    sensor = make_sensor(pin_2_name='A1')
+
+    with caplog.at_level('INFO', logger='indi_allsky'):
+        for _ in range(3):
+            assert math.isnan(sensor.update()['wind_degrees'])
+
+    failures = [r for r in caplog.records if 'read failed' in r.getMessage()]
+    assert len(failures) == 1
+    assert not failures[0].exc_info

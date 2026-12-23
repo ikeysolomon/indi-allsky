@@ -1,3 +1,4 @@
+import io
 import json
 import logging
 import math
@@ -10,6 +11,7 @@ if sys.version_info < (3, 11):
 
 # a missing package on 3.11+ must fail the run, not skip it
 from misol_vane import integration  # noqa: E402
+from misol_vane.cli import main as misol_cli_main  # noqa: E402
 from misol_vane.vane import DirectionTable  # noqa: E402
 
 from indi_allsky.devices.sensors import windDirectionSensorMisolAds1115 as misol  # noqa: E402
@@ -403,3 +405,29 @@ def test_uninitialized_error_is_not_repeated_after_invalid_startup(caplog):
     sensor.update()
 
     assert 'MISOL vane recovered' in caplog.text
+
+
+def test_install_defaults_preserves_existing_calibration():
+    """A package reinstall must not replace a user's calibrated JSON."""
+    path = integration.default_calibration_path()
+    data = json.loads(DirectionTable.from_resistances().to_json())
+    for entry in data['entries']:
+        entry['heading_deg'] = (entry['heading_deg'] + 37.0) % 360.0
+    data['metadata'] = {
+        'table_source': 'calibrated',
+        'bus': 1,
+        'i2c_address': 0x48,
+        'vane_channel': 0,
+        'supply_sensing_channel': None,
+        'full_scale': 4.096,
+        'supply_voltage': 3.3,
+    }
+    original = json.dumps(data, indent=2) + '\\n'
+    path.write_text(original)
+
+    output = io.StringIO()
+    errors = io.StringIO()
+    assert misol_cli_main(['install-defaults'], out=output, err=errors) == 0
+
+    assert path.read_text() == original
+    assert 'was not overwritten' in output.getvalue()

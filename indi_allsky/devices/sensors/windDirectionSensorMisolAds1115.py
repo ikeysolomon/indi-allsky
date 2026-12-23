@@ -48,6 +48,7 @@ class WindDirectionSensorMisolAds1115(SensorBase):
         self._integration = None
         self._token = None
         self._invalid_token = object()
+        self._last_log_state = None
 
         # Do not raise: the worker would substitute the simulator, which leaves
         # the wind direction slot at 0.0 (due north)
@@ -62,10 +63,39 @@ class WindDirectionSensorMisolAds1115(SensorBase):
             self.calibration_file = integration.default_calibration_path()
             self._integration = integration
         except Exception as e:
-            logger.error('[%s] MISOL wind vane initialization failed: %s', self.name, e)
+            logger.exception('[%s] MISOL wind vane initialization failed (%s)', self.name, 'configuration unavailable')
             return
 
         self._reload_if_changed()
+
+
+    def _diagnostic_context(self):
+        """Return the hardware and calibration settings useful for diagnosis."""
+        if not hasattr(self, '_settings'):
+            return 'configuration unavailable'
+
+        return (
+            'I2C address=0x{address:02X}, vane channel=A{channel}, '
+            'supply channel={supply}, calibration={calibration}'
+        ).format(
+            address=self._settings['address'],
+            channel=self._settings['channel'],
+            supply=(
+                'disabled' if self._settings['supply_channel'] is None
+                else 'A{0}'.format(self._settings['supply_channel'])
+            ),
+            calibration=self.calibration_file,
+        )
+
+
+    def _log_state_once(self, level, key, message, *args, **kwargs):
+        """Log a fault once until its state changes or a reading recovers."""
+        if key == self._last_log_state:
+            return
+
+        self._last_log_state = key
+        log_method = getattr(logger, level)
+        log_method(message, *args, **kwargs)
 
 
     def _file_token(self):
@@ -103,10 +133,18 @@ class WindDirectionSensorMisolAds1115(SensorBase):
             vane, adc = self._integration.load_vane(**self._settings)
         except ValueError as e:
             self._invalid_token = token  # retry only after the file changes
-            logger.error('[%s] Invalid MISOL calibration or settings: %s', self.name, e)
+            self._log_state_once(
+                'error', ('invalid_calibration', token),
+                '[%s] Invalid MISOL calibration or settings (%s): %s',
+                self.name, self._diagnostic_context(), e,
+            )
             return
         except Exception as e:  # catch all, retry on the next update
-            logger.error('[%s] MISOL vane load failed: %s', self.name, e)
+            self._log_state_once(
+                'error', ('load_failure', type(e), str(e)),
+                '[%s] MISOL vane load failed (%s): %s',
+                self.name, self._diagnostic_context(), e, exc_info=True,
+            )
             return
 
         old_adc = self.adc
@@ -117,31 +155,53 @@ class WindDirectionSensorMisolAds1115(SensorBase):
                 old_adc.close()
             except Exception as e:
                 # The new ADC is already active; a failed old-handle close must not discard it.
-                logger.warning('[%s] Could not close previous MISOL ADC after reload: %s', self.name, e)
-        logger.info('[%s] Loaded MISOL calibration', self.name)
+                logger.warning('[%s] Could not close previous MISOL ADC after reload (%s): %s', self.name, self._diagnostic_context(), e, exc_info=True)
+        if self._last_log_state is not None:
+            logger.info('[%s] MISOL vane recovered; calibration loaded (%s)',
+                        self.name, self._diagnostic_context())
+        self._last_log_state = None
+        logger.info('[%s] Loaded MISOL calibration (%s)',
+                    self.name, self._diagnostic_context())
 
         try:
             self._warn_if_uncalibrated()
         except (OSError, ValueError) as e:  # file changed again since it was loaded
-            logger.warning('[%s] Could not re-read MISOL calibration: %s', self.name, e)
+            logger.warning('[%s] Could not re-read MISOL calibration (%s): %s', self.name, self._diagnostic_context(), e, exc_info=True)
 
 
     def _read_heading(self):
         """Heading in degrees, or NaN so a fault replaces the last heading."""
         if self.vane is None:
-            logger.error('[%s] MISOL wind vane is not initialized', self.name)
+            self._log_state_once(
+                'error', 'not_initialized',
+                '[%s] MISOL wind vane is not initialized (%s)',
+                self.name, self._diagnostic_context(),
+            )
             return float('nan')
 
         try:
             reading = self.vane.read()
             if reading.fault:
-                logger.warning('[%s] MISOL vane reports %s circuit', self.name, reading.fault)
+                self._log_state_once(
+                    'warning', ('circuit_fault', reading.fault),
+                    '[%s] MISOL vane reports %s circuit (%s)',
+                    self.name, reading.fault, self._diagnostic_context(),
+                )
                 return float('nan')
 
-            logger.info('[%s] MISOL wind direction: %.1f degrees', self.name, reading.heading_deg)
+            if self._last_log_state is not None:
+                logger.info('[%s] MISOL vane recovered; valid heading received (%s)',
+                            self.name, self._diagnostic_context())
+            self._last_log_state = None
+            logger.debug('[%s] MISOL wind direction: %.1f degrees',
+                         self.name, reading.heading_deg)
             return reading.heading_deg
         except Exception as e:  # catch all, the sensor worker must keep running
-            logger.error('[%s] MISOL wind vane read failed: %s', self.name, e)
+            self._log_state_once(
+                'error', ('read_failure', type(e), str(e)),
+                '[%s] MISOL wind vane read failed (%s): %s',
+                self.name, self._diagnostic_context(), e, exc_info=True,
+            )
             return float('nan')
 
 
@@ -161,6 +221,6 @@ class WindDirectionSensorMisolAds1115(SensorBase):
             try:
                 self.adc.close()
             except Exception as e:
-                logger.warning('[%s] Could not close MISOL ADC during shutdown: %s', self.name, e)
+                logger.warning('[%s] Could not close MISOL ADC during shutdown (%s): %s', self.name, self._diagnostic_context(), e, exc_info=True)
             finally:
                 self.adc = None

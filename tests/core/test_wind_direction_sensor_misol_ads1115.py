@@ -491,3 +491,36 @@ def test_read_retries_i2c_errors(monkeypatch, failures, heading):
     result = sensor.update()['wind_degrees']
     assert math.isnan(result) if heading is None else result == heading
     assert len(calls) == min(failures + 1, 3)
+
+
+
+def test_saved_sensor_settings_survive_reinitialization():
+    """The values accepted by the config form are reused after a config reload."""
+    saved_settings = {
+        'pin_1_name': 'A2',
+        'pin_2_name': 'P3',
+        'i2c_address': '0x49',
+    }
+
+    first_sensor = make_sensor(**saved_settings)
+    assert (
+        first_sensor.adc.args.address,
+        first_sensor.adc.args.channel,
+        first_sensor.adc.args.supply_channel,
+    ) == (0x49, 2, 3)
+
+    # A config save/reload reconstructs the sensor from the same persisted values.
+    reloaded_sensor = make_sensor(**saved_settings)
+    assert (
+        reloaded_sensor.adc.args.address,
+        reloaded_sensor.adc.args.channel,
+        reloaded_sensor.adc.args.supply_channel,
+    ) == (0x49, 2, 3)
+
+
+def test_config_form_default_channel_values_are_accepted():
+    """The defaults populated by the config form select vane A0 and supply A1."""
+    sensor = make_sensor(pin_1_name='A0', pin_2_name='A1')
+
+    assert sensor.adc.args.channel == 0
+    assert sensor.adc.args.supply_channel == 1

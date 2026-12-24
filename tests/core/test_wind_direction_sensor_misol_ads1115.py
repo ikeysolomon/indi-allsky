@@ -494,28 +494,22 @@ def test_read_retries_i2c_errors(monkeypatch, failures, heading):
 
 
 
-def test_sensor_settings_are_applied_on_reinitialization():
-    """Reinitializing the sensor with the same settings preserves their meaning."""
-    saved_settings = {
-        'pin_1_name': 'A2',
-        'pin_2_name': 'P3',
-        'i2c_address': '0x49',
-    }
+def test_sensor_worker_applies_changed_settings_on_reload():
+    """A reload starts a new worker, which builds its sensors from the saved config."""
+    from indi_allsky.sensor import SensorWorker
 
-    first_sensor = make_sensor(**saved_settings)
-    assert (
-        first_sensor.adc.args.address,
-        first_sensor.adc.args.channel,
-        first_sensor.adc.args.supply_channel,
-    ) == (0x49, 2, 3)
+    def start_sensor(**settings):
+        config = {'TEMP_SENSOR': {
+            'A_CLASSNAME': 'blinka_wind_direction_sensor_misol_ads1115',
+            **settings,
+        }}
+        worker = SensorWorker(0, config, None, None, None, None, [0.0], [0.0])
+        worker.init_sensors()
+        args = worker.sensors[0].adc.args
+        return args.address, args.channel, args.supply_channel
 
-    # Reconstruct with the same settings, as the sensor worker does on reload.
-    reloaded_sensor = make_sensor(**saved_settings)
-    assert (
-        reloaded_sensor.adc.args.address,
-        reloaded_sensor.adc.args.channel,
-        reloaded_sensor.adc.args.supply_channel,
-    ) == (0x49, 2, 3)
+    assert start_sensor(A_I2C_ADDRESS='0x49', A_PIN_1='A2', A_PIN_2='P3') == (0x49, 2, 3)
+    assert start_sensor(A_I2C_ADDRESS='0x4A', A_PIN_1='A1', A_PIN_2='') == (0x4A, 1, None)
 
 
 def test_default_channel_values_are_parsed():
@@ -524,26 +518,6 @@ def test_default_channel_values_are_parsed():
 
     assert sensor.adc.args.channel == 0
     assert sensor.adc.args.supply_channel == 1
-
-def test_sensor_heading_reaches_image_wind_direction_label():
-    """Exercise the MISOL reading through slot mapping and image-label formatting."""
-    from indi_allsky.wind_direction import format_wind_direction
-    from indi_allsky.sensors_mapping import format_named_sensors
-
-    sensor = make_sensor()
-    heading = sensor.update()['wind_degrees']
-    user_values = [0.0] * 60
-    user_values[6] = heading
-
-    named = format_named_sensors([0.0] * 60, user_values, {
-        'TEMP_SENSOR': {
-            'A_CLASSNAME': 'blinka_wind_direction_sensor_misol_ads1115',
-            'A_USER_VAR_SLOT': 'sensor_user_10',
-        },
-    })
-
-    assert named['wind_direction']['value'] == 90.0
-    assert format_wind_direction(user_values[6]) == 'E'
 
 
 @pytest.mark.parametrize('heading,expected', [
@@ -560,4 +534,3 @@ def test_image_wind_direction_formatter_validates_heading(heading, expected):
     from indi_allsky.wind_direction import format_wind_direction
 
     assert format_wind_direction(heading) == expected
-

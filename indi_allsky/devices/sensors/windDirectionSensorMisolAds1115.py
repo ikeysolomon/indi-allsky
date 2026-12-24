@@ -5,11 +5,16 @@ loading, ADC access and decoding:
 https://github.com/ikeysolomon/misol-wind-vane-ads1115
 """
 import logging
+import time
 
 from .sensorBase import SensorBase
 from ... import constants
 
 logger = logging.getLogger('indi_allsky')
+
+# a single I2C glitch should not blank the heading
+_IO_RETRIES = 2
+_RETRY_DELAY_SECONDS = 0.1
 
 
 def _parse_ads1115_channel(value, default):
@@ -54,10 +59,12 @@ class WindDirectionSensorMisolAds1115(SensorBase):
         # the wind direction slot at 0.0 (due north)
         try:
             from misol_vane import ADS1115Error
+            from misol_vane import ADS1115TimeoutError
             from misol_vane import integration
 
             # wiring faults and timeouts reported by the ADC, which do not need a traceback
             self._adc_error = ADS1115Error
+            self._retry_errors = (OSError, ADS1115TimeoutError)
 
             self._settings = {
                 'address' : int(kwargs.get('i2c_address') or '0x48', 16),
@@ -173,6 +180,19 @@ class WindDirectionSensorMisolAds1115(SensorBase):
             logger.warning('[%s] Could not re-read MISOL calibration (%s): %s', self.name, self._diagnostic_context(), e, exc_info=True)
 
 
+    def _read_vane(self):
+        """Read the vane, retrying I2C errors and conversion timeouts."""
+        for attempt in range(_IO_RETRIES):
+            try:
+                return self.vane.read()
+            except self._retry_errors as e:
+                logger.debug('[%s] MISOL vane read retry %d/%d: %s',
+                             self.name, attempt + 1, _IO_RETRIES, e)
+                time.sleep(_RETRY_DELAY_SECONDS)
+
+        return self.vane.read()  # last attempt, errors go to the caller
+
+
     def _read_heading(self):
         """Heading in degrees, or NaN so a fault replaces the last heading."""
         if self.vane is None:
@@ -184,7 +204,7 @@ class WindDirectionSensorMisolAds1115(SensorBase):
             return float('nan')
 
         try:
-            reading = self.vane.read()
+            reading = self._read_vane()
             if reading.fault:
                 self._log_state_once(
                     'warning', ('circuit_fault', reading.fault),

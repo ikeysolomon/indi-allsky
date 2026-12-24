@@ -472,3 +472,22 @@ def test_varying_supply_fault_is_logged_once_without_traceback(monkeypatch, capl
     failures = [r for r in caplog.records if 'read failed' in r.getMessage()]
     assert len(failures) == 1
     assert not failures[0].exc_info
+
+
+@pytest.mark.parametrize('failures,heading', [(1, 90.0), (2, 90.0), (3, None)])
+def test_read_retries_i2c_errors(monkeypatch, failures, heading):
+    monkeypatch.setattr(misol.time, 'sleep', lambda seconds: None)
+    sensor = make_sensor()
+    read_voltage = sensor.adc.read_voltage
+    calls = []
+
+    def flaky(channel):
+        calls.append(channel)
+        if len(calls) <= failures:
+            raise OSError('bus error')
+        return read_voltage(channel)
+
+    sensor.adc.read_voltage = flaky
+    result = sensor.update()['wind_degrees']
+    assert math.isnan(result) if heading is None else result == heading
+    assert len(calls) == min(failures + 1, 3)

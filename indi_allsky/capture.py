@@ -1564,11 +1564,6 @@ class CaptureWorker(Process):
             ccd_exposure_default = minimum_exposure
 
 
-        # sanity check
-        if ccd_gain_default > gain_night:
-            ccd_gain_default = gain_night
-        if ccd_gain_default < gain_day:
-            ccd_gain_default = gain_day
 
 
         if self._expUtils.EXPOSURE_CURRENT < 0:
@@ -1600,6 +1595,20 @@ class CaptureWorker(Process):
             # auto-gain
             self._expUtils.GAIN_MIN_NIGHT = gain_day
             self._expUtils.GAIN_MIN_MOONMODE = gain_day
+
+
+        # Clamp the configured default against the active exposure profile.
+        if not self.night_av[constants.NIGHT_NIGHT]:
+            gain_min = self._expUtils.GAIN_MIN_DAY
+            gain_max = self._expUtils.GAIN_MAX_DAY
+        elif self.night_av[constants.NIGHT_MOONMODE]:
+            gain_min = self._expUtils.GAIN_MIN_MOONMODE
+            gain_max = self._expUtils.GAIN_MAX_MOONMODE
+        else:
+            gain_min = self._expUtils.GAIN_MIN_NIGHT
+            gain_max = self._expUtils.GAIN_MAX_NIGHT
+
+        ccd_gain_default = max(gain_min, min(ccd_gain_default, gain_max))
 
 
         logger.info('Minimum CCD gain: %0.3f (day)', self._expUtils.GAIN_MIN_DAY)

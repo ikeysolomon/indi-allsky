@@ -2422,14 +2422,22 @@ class CaptureWorker(Process):
         logger.info('Taking %0.6fs exposure (gain %0.3f / bin %d)', exposure, gain, binning)
 
         moon = self.config.get('MOON_COMPOSITE', {})
-        if (
+        bracket = (
             moon.get('ENABLE') and not self.moon_composite_suspended and self.night and self.moonmode
             and not self.focus_mode and not sqm_exposure and not sync
             and exposure > moon.get('EXPOSURE', 0.001)
-        ):
+        )
+        if bracket:
             self.indiclient.beginMoonComposite(exposure, gain, binning)
 
-        self.indiclient.setCcdExposure(exposure, gain, binning, sync=sync, timeout=timeout, sqm_exposure=sqm_exposure)
+        try:
+            self.indiclient.setCcdExposure(exposure, gain, binning, sync=sync, timeout=timeout, sqm_exposure=sqm_exposure)
+        except Exception as exc:
+            if bracket:
+                self.indiclient.failMoonComposite('unable to start long Moon exposure: {0}'.format(exc))
+                logger.exception('Moon bracket failed while starting long exposure')
+                return
+            raise
 
 
     def setTimeSystemd(self, new_datetime_utc):

@@ -1654,3 +1654,32 @@ def test_clipped_short_frame_keeps_original_and_actionable_log(runtime, monkeypa
         i_ref.hdulist.close()
         Path(job['filename']).unlink()
         Path(job['moon_composite']['filename']).unlink()
+
+
+
+def test_failed_short_exposure_submission_marks_bracket_failed(runtime, monkeypatch):
+    client = runtime.client
+    runtime.worker.shoot(0.1, 75, 1, sync=False)
+    client.newBLOB(blob(0.1))
+
+    def fail_short(*_args, **_kwargs):
+        raise runtime.camera.CameraException('simulated short exposure failure')
+
+    monkeypatch.setattr(client, 'setCcdExposure', fail_short)
+    assert not client.continueMoonComposite()
+    assert client._moon_capture.status == 'failed'
+    assert 'short Moon exposure' in client.moonCompositeFailure()
+    assert 'simulated short exposure failure' in client.moonCompositeFailure()
+
+
+def test_failed_long_exposure_submission_marks_bracket_failed(runtime, monkeypatch):
+    client = runtime.client
+
+    def fail_long(*_args, **_kwargs):
+        raise runtime.camera.CameraException('simulated long exposure failure')
+
+    monkeypatch.setattr(client, 'setCcdExposure', fail_long)
+    runtime.worker.shoot(0.1, 75, 1, sync=False)
+    assert client._moon_capture.status == 'failed'
+    assert 'long Moon exposure' in client.moonCompositeFailure()
+    assert 'simulated long exposure failure' in client.moonCompositeFailure()

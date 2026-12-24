@@ -74,11 +74,7 @@ class WindDirectionSensorMisolAds1115(SensorBase):
             self.calibration_file = integration.default_calibration_path()
             self._integration = integration
         except Exception as e:
-            logger.exception(
-                '[%s] MISOL wind vane initialization failed (%s)',
-                self.name,
-                'configuration unavailable',
-            )
+            logger.exception('[%s] MISOL wind vane initialization failed (%s)', self.name, 'configuration unavailable')
             return
 
         self._reload_if_changed()
@@ -170,13 +166,7 @@ class WindDirectionSensorMisolAds1115(SensorBase):
                 old_adc.close()
             except Exception as e:
                 # The new ADC is already active; a failed old-handle close must not discard it.
-                logger.warning(
-                    '[%s] Could not close previous MISOL ADC after reload (%s): %s',
-                    self.name,
-                    self._diagnostic_context(),
-                    e,
-                    exc_info=True,
-                )
+                logger.warning('[%s] Could not close previous MISOL ADC after reload (%s): %s', self.name, self._diagnostic_context(), e, exc_info=True)
         if self._logged_states:
             logger.info('[%s] MISOL vane recovered; calibration loaded (%s)',
                         self.name, self._diagnostic_context())
@@ -187,13 +177,7 @@ class WindDirectionSensorMisolAds1115(SensorBase):
         try:
             self._warn_if_uncalibrated()
         except (OSError, ValueError) as e:  # file changed again since it was loaded
-            logger.warning(
-                '[%s] Could not re-read MISOL calibration (%s): %s',
-                self.name,
-                self._diagnostic_context(),
-                e,
-                exc_info=True,
-            )
+            logger.warning('[%s] Could not re-read MISOL calibration (%s): %s', self.name, self._diagnostic_context(), e, exc_info=True)
 
 
     def _read_vane(self):
@@ -267,12 +251,6 @@ class WindDirectionSensorMisolAds1115(SensorBase):
             try:
                 self.adc.close()
             except Exception as e:
-                logger.warning(
-                    '[%s] Could not close MISOL ADC during shutdown (%s): %s',
-                    self.name,
-                    self._diagnostic_context(),
-                    e,
-                    exc_info=True,
-                )
+                logger.warning('[%s] Could not close MISOL ADC during shutdown (%s): %s', self.name, self._diagnostic_context(), e, exc_info=True)
             finally:
                 self.adc = None

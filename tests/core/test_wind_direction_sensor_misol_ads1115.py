@@ -524,3 +524,40 @@ def test_default_channel_values_are_parsed():
 
     assert sensor.adc.args.channel == 0
     assert sensor.adc.args.supply_channel == 1
+
+def test_sensor_heading_reaches_image_wind_direction_label():
+    """Exercise the MISOL reading through slot mapping and image-label formatting."""
+    from indi_allsky.wind_direction import format_wind_direction
+    from indi_allsky.sensors_mapping import format_named_sensors
+
+    sensor = make_sensor()
+    heading = sensor.update()['wind_degrees']
+    user_values = [0.0] * 60
+    user_values[6] = heading
+
+    named = format_named_sensors([0.0] * 60, user_values, {
+        'TEMP_SENSOR': {
+            'A_CLASSNAME': 'blinka_wind_direction_sensor_misol_ads1115',
+            'A_USER_VAR_SLOT': 'sensor_user_10',
+        },
+    })
+
+    assert named['wind_direction']['value'] == 90.0
+    assert format_wind_direction(user_values[6]) == 'E'
+
+
+@pytest.mark.parametrize('heading,expected', [
+    (0.0, 'N'),
+    (90.0, 'E'),
+    (180.0, 'S'),
+    (270.0, 'W'),
+    (360.0, 'N'),
+    (float('nan'), 'Error'),
+    (-1.0, 'Error'),
+    (361.0, 'Error'),
+])
+def test_image_wind_direction_formatter_validates_heading(heading, expected):
+    from indi_allsky.wind_direction import format_wind_direction
+
+    assert format_wind_direction(heading) == expected
+

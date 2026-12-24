@@ -7,6 +7,7 @@ on:
       - 'indi_allsky/sensors_mapping.py'
       - 'indi_allsky/image.py'
       - 'indi_allsky/processing.py'
+      - 'indi_allsky/wind_direction.py'
       - 'indi_allsky/flask/base_views.py'
       - 'indi_allsky/flask/forms.py'
       - 'indi_allsky/flask/views.py'

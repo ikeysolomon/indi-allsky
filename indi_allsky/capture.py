@@ -1576,9 +1576,6 @@ class CaptureWorker(Process):
         logger.info('Default CCD exposure: %0.6f', ccd_exposure_default)
 
 
-        self._expUtils.GAIN_CURRENT = ccd_gain_default
-        self._expUtils.GAIN_NEXT = ccd_gain_default
-
         self._expUtils.GAIN_MAX_NIGHT = gain_night
         self._expUtils.GAIN_MAX_MOONMODE = gain_moonmode
 
@@ -1597,18 +1594,7 @@ class CaptureWorker(Process):
             self._expUtils.GAIN_MIN_MOONMODE = gain_day
 
 
-        # Clamp the configured default against the active exposure profile.
-        if not self.night_av[constants.NIGHT_NIGHT]:
-            gain_min = self._expUtils.GAIN_MIN_DAY
-            gain_max = self._expUtils.GAIN_MAX_DAY
-        elif self.night_av[constants.NIGHT_MOONMODE]:
-            gain_min = self._expUtils.GAIN_MIN_MOONMODE
-            gain_max = self._expUtils.GAIN_MAX_MOONMODE
-        else:
-            gain_min = self._expUtils.GAIN_MIN_NIGHT
-            gain_max = self._expUtils.GAIN_MAX_NIGHT
-
-        ccd_gain_default = max(gain_min, min(ccd_gain_default, gain_max))
+        ccd_gain_default = self._setInitialGain(ccd_gain_default)
 
 
         logger.info('Minimum CCD gain: %0.3f (day)', self._expUtils.GAIN_MIN_DAY)
@@ -2415,6 +2401,24 @@ class CaptureWorker(Process):
             self._expUtils.GAIN_NEXT = gain
             self._expUtils.BINNING_NEXT = binning
         self.reconfigure_camera = True
+
+
+    def _setInitialGain(self, ccd_gain_default):
+        # Clamp the configured default against the active exposure profile.
+        if not self.night_av[constants.NIGHT_NIGHT]:
+            gain_min = self._expUtils.GAIN_MIN_DAY
+            gain_max = self._expUtils.GAIN_MAX_DAY
+        elif self.night_av[constants.NIGHT_MOONMODE]:
+            gain_min = self._expUtils.GAIN_MIN_MOONMODE
+            gain_max = self._expUtils.GAIN_MAX_MOONMODE
+        else:
+            gain_min = self._expUtils.GAIN_MIN_NIGHT
+            gain_max = self._expUtils.GAIN_MAX_NIGHT
+
+        ccd_gain_default = max(gain_min, min(ccd_gain_default, gain_max))
+        self._expUtils.GAIN_CURRENT = ccd_gain_default
+        self._expUtils.GAIN_NEXT = ccd_gain_default
+        return ccd_gain_default
 
 
     def shoot(self, exposure, gain, binning, sync=True, timeout=None, sqm_exposure=False):

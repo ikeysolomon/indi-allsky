@@ -577,8 +577,25 @@ class IndiClient(PyIndi.BaseClient):
             exposure = capture.short_exposure
             capture.phase = 'short'
             capture.status = 'prepared'
-        self.setCcdExposure(exposure, gain, binning, sync=False)
+        try:
+            self.setCcdExposure(exposure, gain, binning, sync=False)
+        except Exception as exc:
+            with self._moon_composite_lock:
+                if self._moon_capture is capture:
+                    capture.failure = 'unable to start short Moon exposure: {0}'.format(exc)
+                    capture.status = 'failed'
+            logger.exception('Moon bracket %d failed while starting short exposure', capture.id)
+            return False
         return True
+
+
+    def failMoonComposite(self, reason):
+        with self._moon_composite_lock:
+            capture = self._moon_capture
+            if capture is None or capture.status in ('complete', 'cancelled', 'failed'):
+                return
+            capture.failure = str(reason)
+            capture.status = 'failed'
 
 
     def moonCompositeInProgress(self):

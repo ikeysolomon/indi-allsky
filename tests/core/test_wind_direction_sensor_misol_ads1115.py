@@ -494,8 +494,8 @@ def test_read_retries_i2c_errors(monkeypatch, failures, heading):
 
 
 
-def test_saved_sensor_settings_survive_reinitialization():
-    """The values accepted by the config form are reused after a config reload."""
+def test_sensor_settings_are_applied_on_reinitialization():
+    """Reinitializing the sensor with the same settings preserves their meaning."""
     saved_settings = {
         'pin_1_name': 'A2',
         'pin_2_name': 'P3',
@@ -509,7 +509,7 @@ def test_saved_sensor_settings_survive_reinitialization():
         first_sensor.adc.args.supply_channel,
     ) == (0x49, 2, 3)
 
-    # A config save/reload reconstructs the sensor from the same persisted values.
+    # Reconstruct with the same settings, as the sensor worker does on reload.
     reloaded_sensor = make_sensor(**saved_settings)
     assert (
         reloaded_sensor.adc.args.address,
@@ -518,9 +518,64 @@ def test_saved_sensor_settings_survive_reinitialization():
     ) == (0x49, 2, 3)
 
 
-def test_config_form_default_channel_values_are_accepted():
-    """The defaults populated by the config form select vane A0 and supply A1."""
+def test_default_channel_values_are_parsed():
+    """The default channel names resolve to vane A0 and supply A1."""
     sensor = make_sensor(pin_1_name='A0', pin_2_name='A1')
 
     assert sensor.adc.args.channel == 0
     assert sensor.adc.args.supply_channel == 1
+
+
+def test_sensor_heading_reaches_image_label():
+    from collections import defaultdict
+    from types import SimpleNamespace
+
+    from indi_allsky.processing import ImageProcessor
+
+    # Exercise the real sensor update and the real image-label formatter.
+    sensor = make_sensor()
+    reading = sensor.update()
+
+    processor = ImageProcessor.__new__(ImageProcessor)
+    processor.config = {'IMAGE_LABEL_TEMPLATE': '{wind_dir}'}
+    processor.sensors_user_av = [0.0] * 110
+    processor.sensors_user_av[6] = reading['wind_degrees']
+    processor.sensors_temp_av = [0.0] * 60
+    processor.position_av = [0.0, 0.0, 0.0, 0.0, 0.0]
+    processor.night_av = [False, False]
+    processor.stack_count = 1
+    processor.camera_sqm_raw_mag = 0.0
+    processor.astrometric_data = defaultdict(float)
+    processor.get_extra_text = lambda: []
+    processor.get_adsb_aircraft_text = lambda aircraft: []
+    processor.get_satellite_tracking_text = lambda: []
+
+    image_ref = SimpleNamespace(
+        exposure=1.0,
+        exp_date=None,
+        exp_date_utc=None,
+        day_date=None,
+        gain=1,
+        sqm_value=0.0,
+        stars=[],
+        lines=[],
+        owner='',
+        location='',
+        kpindex=0,
+        ovation_max=0,
+        aurora_mag_bt=0,
+        aurora_mag_gsm_bz=0,
+        aurora_plasma_density=0,
+        aurora_plasma_speed=0,
+        aurora_plasma_temp=0,
+        aurora_n_hemi_gw=0,
+        aurora_s_hemi_gw=0,
+        smoke_rating=0,
+    )
+
+    assert reading['wind_degrees'] == 90.0
+    assert processor.get_image_label(image_ref, [], {}) == 'E'
+
+    # A failed sensor read is represented as NaN and must produce a safe label.
+    processor.sensors_user_av[6] = float('nan')
+    assert processor.get_image_label(image_ref, [], {}) == 'Error'

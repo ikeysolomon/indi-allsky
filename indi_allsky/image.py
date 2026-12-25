@@ -275,6 +275,12 @@ class ImageWorker(Process):
 
 
     def processImage(self, i_dict):
+        """Process one captured frame using its capture-time metadata.
+
+        The capture worker passes a dictionary rather than a database task to
+        avoid task-queue database traffic. Missing and empty files are not
+        processed. SQM-only exposures take a separate, shorter path.
+        """
         try:
             return self._processImage(i_dict)
         finally:
@@ -507,7 +513,7 @@ class ImageWorker(Process):
         }
         exif_ifd = {
             piexif.ExifIFD.DateTimeOriginal  : exp_date_utc.strftime('%Y:%m:%d %H:%M:%S'),
-            piexif.ExifIFD.LensModel         : camera.lensName,
+            piexif.ExifIFD.LensModel         : camera.lensName or '',
             piexif.ExifIFD.LensSpecification : (focal_length, focal_length, f_number, f_number),
             piexif.ExifIFD.FocalLength       : focal_length,
             piexif.ExifIFD.FNumber           : f_number,
@@ -651,7 +657,7 @@ class ImageWorker(Process):
 
 
         # generate a new mask base once the target ADU is found
-        # this should only only fire once per restart
+        # this should only fire once per restart
         if (
             self.generate_mask_base
             and self.exposure_o.target_adu_found
@@ -688,7 +694,7 @@ class ImageWorker(Process):
         self.image_processor.rotate_angle()
 
 
-        # verticle flip
+        # vertical flip
         self.image_processor.flip_v()
 
         # horizontal flip
@@ -1333,6 +1339,11 @@ class ImageWorker(Process):
 
 
     def getSqmData(self, camera_id):
+        """Return max, min and average SQM for a camera's recent images.
+
+        Covers the last sqm_history_minutes. All three values are None if there
+        are no images in that window.
+        """
         now_minus_minutes = datetime.now() - timedelta(minutes=self.sqm_history_minutes)
 
         sqm_images = IndiAllSkyDbImageTable.query\
@@ -1357,6 +1368,11 @@ class ImageWorker(Process):
 
 
     def getStarsData(self, camera_id):
+        """Return max, min and average star count for a camera's recent images.
+
+        Covers the last stars_history_minutes. All three values are None if there
+        are no images in that window.
+        """
         now_minus_minutes = datetime.now() - timedelta(minutes=self.stars_history_minutes)
 
         stars_images = IndiAllSkyDbImageTable.query\
@@ -2031,7 +2047,7 @@ class ImageWorker(Process):
             else:
                 img = Image.fromarray(cv2.cvtColor(scaled_data_8, cv2.COLOR_BGR2RGB))
 
-            img.save(str(tmpfile_name), quality=self.config['IMAGE_FILE_COMPRESSION']['jpg'], exif=jpeg_exif)
+            img.save(str(tmpfile_name), quality=self.config['IMAGE_FILE_COMPRESSION']['jpg'], exif=jpeg_exif or b"")
         elif self.config['IMAGE_EXPORT_RAW'] in ('png',):
             # Pillow does not support 16-bit RGB data
             # opencv is faster than Pillow with PNG
@@ -2327,7 +2343,7 @@ class ImageWorker(Process):
         if self.config['IMAGE_FILE_TYPE'] in ('jpg', 'jpeg'):
             # opencv is faster but we have exif data
             img_rgb = Image.fromarray(cv2.cvtColor(data, cv2.COLOR_BGR2RGB))
-            img_rgb.save(str(tmpfile_name), quality=self.config['IMAGE_FILE_COMPRESSION']['jpg'], exif=jpeg_exif)
+            img_rgb.save(str(tmpfile_name), quality=self.config['IMAGE_FILE_COMPRESSION']['jpg'], exif=jpeg_exif or b"")
         elif self.config['IMAGE_FILE_TYPE'] in ('png',):
             # exif does not appear to work with png
             #img_rgb = Image.fromarray(cv2.cvtColor(data, cv2.COLOR_BGR2RGB))
@@ -2337,7 +2353,7 @@ class ImageWorker(Process):
             cv2.imwrite(str(tmpfile_name), data, [cv2.IMWRITE_PNG_COMPRESSION, self.config['IMAGE_FILE_COMPRESSION']['png']])
         elif self.config['IMAGE_FILE_TYPE'] in ('webp',):
             img_rgb = Image.fromarray(cv2.cvtColor(data, cv2.COLOR_BGR2RGB))
-            img_rgb.save(str(tmpfile_name), quality=90, lossless=False, exif=jpeg_exif)
+            img_rgb.save(str(tmpfile_name), quality=90, lossless=False, exif=jpeg_exif or b"")
         elif self.config['IMAGE_FILE_TYPE'] in ('tif', 'tiff'):
             # exif does not appear to work with tiff
             img_rgb = Image.fromarray(cv2.cvtColor(data, cv2.COLOR_BGR2RGB))
@@ -2555,7 +2571,7 @@ class ImageWorker(Process):
         # write to temporary file
         if self.config['IMAGE_FILE_TYPE'] in ('jpg', 'jpeg'):
             img_rgb = Image.fromarray(cv2.cvtColor(pano_data, cv2.COLOR_BGR2RGB))
-            img_rgb.save(str(tmpfile_name), quality=self.config['IMAGE_FILE_COMPRESSION']['jpg'], exif=jpeg_exif)
+            img_rgb.save(str(tmpfile_name), quality=self.config['IMAGE_FILE_COMPRESSION']['jpg'], exif=jpeg_exif or b"")
         elif self.config['IMAGE_FILE_TYPE'] in ('png',):
             # exif does not appear to work with png
             #img_rgb = Image.fromarray(cv2.cvtColor(data, cv2.COLOR_BGR2RGB))
@@ -2565,7 +2581,7 @@ class ImageWorker(Process):
             cv2.imwrite(str(tmpfile_name), pano_data, [cv2.IMWRITE_PNG_COMPRESSION, self.config['IMAGE_FILE_COMPRESSION']['png']])
         elif self.config['IMAGE_FILE_TYPE'] in ('webp',):
             img_rgb = Image.fromarray(cv2.cvtColor(pano_data, cv2.COLOR_BGR2RGB))
-            img_rgb.save(str(tmpfile_name), quality=90, lossless=False, exif=jpeg_exif)
+            img_rgb.save(str(tmpfile_name), quality=90, lossless=False, exif=jpeg_exif or b"")
         elif self.config['IMAGE_FILE_TYPE'] in ('tif', 'tiff'):
             # exif does not appear to work with tiff
             img_rgb = Image.fromarray(cv2.cvtColor(pano_data, cv2.COLOR_BGR2RGB))
@@ -2696,7 +2712,7 @@ class ImageWorker(Process):
         # write to temporary file
         if self.config['IMAGE_FILE_TYPE'] in ('jpg', 'jpeg'):
             img_rgb = Image.fromarray(cv2.cvtColor(circular_image_data, cv2.COLOR_BGR2RGB))
-            img_rgb.save(str(tmpfile_name), quality=self.config['IMAGE_FILE_COMPRESSION']['jpg'], exif=jpeg_exif)
+            img_rgb.save(str(tmpfile_name), quality=self.config['IMAGE_FILE_COMPRESSION']['jpg'], exif=jpeg_exif or b"")
         elif self.config['IMAGE_FILE_TYPE'] in ('png',):
             # exif does not appear to work with png
             #img_rgb = Image.fromarray(cv2.cvtColor(data, cv2.COLOR_BGR2RGB))
@@ -2706,7 +2722,7 @@ class ImageWorker(Process):
             cv2.imwrite(str(tmpfile_name), circular_image_data, [cv2.IMWRITE_PNG_COMPRESSION, self.config['IMAGE_FILE_COMPRESSION']['png']])
         elif self.config['IMAGE_FILE_TYPE'] in ('webp',):
             img_rgb = Image.fromarray(cv2.cvtColor(circular_image_data, cv2.COLOR_BGR2RGB))
-            img_rgb.save(str(tmpfile_name), quality=90, lossless=False, exif=jpeg_exif)
+            img_rgb.save(str(tmpfile_name), quality=90, lossless=False, exif=jpeg_exif or b"")
         elif self.config['IMAGE_FILE_TYPE'] in ('tif', 'tiff'):
             # exif does not appear to work with tiff
             img_rgb = Image.fromarray(cv2.cvtColor(circular_image_data, cv2.COLOR_BGR2RGB))
@@ -2736,9 +2752,10 @@ class ImageWorker(Process):
 
 
     def write_realtime_keogram(self, data, camera):
-        if isinstance(data, type(None)):
+        if isinstance(data, type(None)) or getattr(data, 'size', 0) == 0:
             logger.warning('Realtime keogram data empty')
             return
+
 
 
         save_interval = self.config.get('REALTIME_KEOGRAM', {}).get('SAVE_INTERVAL', 25)

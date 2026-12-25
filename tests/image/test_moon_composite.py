@@ -970,7 +970,7 @@ def test_fits_roi_composite_reuses_normal_decoder(tmp_path, mode, bits, sensor_s
 @pytest.mark.parametrize('mismatch', ['gain', 'binning', 'camera_id', 'exposure'])
 def test_mismatched_pair_is_logged_and_preserves_image(mismatch, caplog):
     cls = isolated_class('processing.py', 'ImageProcessor', {'composite_moon'}, {
-        'time': time, 'logger': logging.getLogger('indi_allsky'), 'constants': constants,
+        'cv2': cv2, 'time': time, 'logger': logging.getLogger('indi_allsky'), 'constants': constants,
         '__name__': 'indi_allsky.processing', '__package__': 'indi_allsky',
     })
     processor = cls()

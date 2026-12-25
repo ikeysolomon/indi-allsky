@@ -333,11 +333,23 @@ def test_stale_same_exposure_timestamp_cannot_enter_a_new_bracket(runtime, caplo
     stale = datetime.fromtimestamp(client.exposureStartTime - 60, tz=timezone.utc).isoformat()
     if invalid_timestamp:
         stale = 'not-a-timestamp'
+    else:
+        client._moon_last_frame = (client.exposureStartTime - 30, 0.1)
     client.newBLOB(blob(0.1, headers={'DATE-OBS': stale}))
     assert client._moon_capture.status == 'waiting'
     assert client._moon_capture.long_frame is None
     assert not list(runtime.directory.glob('*.fit'))
     assert 'DATE-OBS' in caplog.text
+
+
+def test_camera_clock_behind_host_does_not_reject_first_bracket(runtime):
+    client = runtime.client
+    runtime.worker.shoot(0.1, 75, 1, sync=False)
+    behind = datetime.fromtimestamp(client.exposureStartTime - 3600, tz=timezone.utc).isoformat()
+    client.newBLOB(blob(0.1, headers={'DATE-OBS': behind}))
+    assert client._moon_capture.status == 'received'
+    Path(client._moon_capture.long_frame['filename']).unlink()
+    client._moon_capture.long_frame = None
 
 
 @pytest.mark.parametrize('has_timestamp', [False, True])

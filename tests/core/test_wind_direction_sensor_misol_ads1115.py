@@ -251,7 +251,7 @@ def test_zero_wind_direction_stays_hidden_without_a_vane():
     assert 6 not in [v['slot'] for v in named_sensors(0.0, classname='').values()]
 
 
-def test_non_direction_sensor_zero_remains_hidden(monkeypatch):
+def test_configured_non_direction_sensor_zero_is_reported(monkeypatch):
     from indi_allsky.devices import sensors as indi_allsky_sensors
     from indi_allsky import constants
     from indi_allsky.sensors_mapping import format_named_sensors
@@ -283,7 +283,7 @@ def test_non_direction_sensor_zero_remains_hidden(monkeypatch):
 
     named = format_named_sensors([0.0] * 60, values, config)
 
-    assert 'sensor_a_temperature' not in named
+    assert named['sensor_a_temperature']['value'] == 0.0
     assert 'wind_direction' not in named
 
 

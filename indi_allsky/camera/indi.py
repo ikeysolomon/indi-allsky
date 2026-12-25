@@ -148,6 +148,8 @@ class IndiClient(PyIndi.BaseClient):
             if self.config.get('MOON_COMPOSITE', {}).get('ENABLE') else None
         )
         self._moon_capture_id = 0
+        # Camera DATE-OBS values are compared with other camera values, not the host clock.
+        self._moon_last_frame = None
         self._moon_composite_lock = RLock()
 
         self.exposureStartTime = 0
@@ -453,7 +455,13 @@ class IndiClient(PyIndi.BaseClient):
                         captured_at = parser.parse(str(date_obs))
                         if captured_at.tzinfo is None:
                             captured_at = captured_at.replace(tzinfo=timezone.utc)
-                        stale = captured_at.timestamp() < self.exposureStartTime - 1.0
+                        date_obs_ts = captured_at.timestamp()
+                        # Camera and host clocks may disagree, so only compare camera times.
+                        stale = self._moon_last_frame is not None and (
+                            date_obs_ts < self._moon_last_frame[0]
+                            or (date_obs_ts == self._moon_last_frame[0]
+                                and exposure_matches(self._moon_last_frame[1], self.exposure))
+                        )
                     except (ValueError, TypeError, OverflowError) as e:
                         logger.warning(
                             'Ignoring Moon bracket %d BLOB: invalid DATE-OBS=%r (%s); '
@@ -463,8 +471,8 @@ class IndiClient(PyIndi.BaseClient):
                         return
                     if stale:
                         logger.warning(
-                            'Ignoring stale Moon bracket %d BLOB: DATE-OBS=%r predates this exposure; '
-                            'check camera/host clocks and driver timestamps.',
+                            'Ignoring stale Moon bracket %d BLOB: DATE-OBS=%r is not newer than the last frame; '
+                            'check driver timestamps.',
                             capture.id, date_obs,
                         )
                         return
@@ -476,6 +484,8 @@ class IndiClient(PyIndi.BaseClient):
                     f_tmpfile_p = Path(f_tmpfile.name)
                     hdulist.writeto(f_tmpfile)
             file_written = True
+            if bracket and hdulist[0].header.get('DATE-OBS'):
+                self._moon_last_frame = (date_obs_ts, self.exposure)
         except (OSError, ValueError, fits.verify.VerifyError) as e:
             logger.error('Invalid camera FITS BLOB: %s; waiting for another frame or exposure timeout', e)
             return

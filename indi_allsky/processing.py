@@ -2040,7 +2040,7 @@ class ImageProcessor(object):
                     offset_x + (lunar_roi[0] + lunar_roi[2]) / 2,
                     offset_y + (lunar_roi[1] + lunar_roi[3]) / 2,
                 ))
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, cv2.error) as e:
             logger.warning('Moon composite skipped: %s', e)
             return
         finally:

@@ -2402,10 +2402,20 @@ class CaptureWorker(Process):
         long_request = self.indiclient.clearMoonComposite()
         self.indiclient.abortCcdExposure()
         self.indiclient.disconnectServer()
-        with app.app_context():
-            self._initialize()
-            self.indiclient.waitForCcdExposureReady(self.exposure_timeout)
-            self._pre_run_tasks()
+        attempts = 3
+        for attempt in range(1, attempts + 1):
+            try:
+                with app.app_context():
+                    self._initialize()
+                    self.indiclient.waitForCcdExposureReady(self.exposure_timeout)
+                    self._pre_run_tasks()
+                break
+            except (IndiServerException, CameraException, TimeOutException, RuntimeError) as e:
+                if attempt == attempts:
+                    raise
+                logger.error('Camera reconnect %d/%d failed: %s', attempt, attempts, e)
+                self.indiclient.disconnectServer()
+                time.sleep(5)
         if long_request is not None:
             exposure, gain, binning = long_request
             self._expUtils.EXPOSURE_NEXT = exposure

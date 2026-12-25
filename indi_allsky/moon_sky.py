@@ -40,6 +40,13 @@ def has_saved_alignment(config):
     return bool(config.get('VIRTUALSKY', {}).get('ALIGNMENT'))
 
 
+def has_user_settings(config):
+    """True when VirtualSky was calibrated or adjusted before alignment records existed."""
+    if config.get('VIRTUALSKY', {}).get('CALIBRATION'):
+        return True
+    return alignment_values(config) != alignment_values({})
+
+
 def image_geometry(config, sensor_shape, binning):
     processor = MaskProcessor(config)
     processor.image = numpy.zeros(sensor_shape, numpy.uint8)
@@ -100,7 +107,8 @@ class MoonSkyGuide:
 
     def is_aligned(self, i_ref, latitude=None, longitude=None):
         if not has_saved_alignment(self.config):
-            return False
+            # Settings without a record are the user's own; never re-solve over them.
+            return has_user_settings(self.config)
         saved = self.config.get('VIRTUALSKY', {}).get('ALIGNMENT', {})
         if saved.get('pipeline') != pipelineSignature(self.config):
             return False
@@ -120,6 +128,11 @@ class MoonSkyGuide:
         if self.is_aligned(i_ref, latitude, longitude) or time.monotonic() < self._retry_after:
             return
         self._retry_after = time.monotonic() + self.retry_seconds
+        saved = self.config.get('VIRTUALSKY', {}).get('ALIGNMENT', {})
+        if saved and saved.get('source') != 'automatic':
+            logger.warning('Saved VirtualSky alignment does not match this image; '
+                           'keeping it. Re-save VirtualSky to enable Moon compositing')
+            return
         logger.info('Aligning VirtualSky from the first eligible Moon-recovery sky image')
         initial = alignment_values(self.config)
         if not has_saved_alignment(self.config):

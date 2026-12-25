@@ -100,7 +100,11 @@ class WindDirectionSensorMisolAds1115(SensorBase):
 
 
     def _log_state_once(self, level, key, message, *args, **kwargs):
-        """Log a fault once until its state changes or a reading recovers."""
+        """Log once per fault key until the key is cleared.
+
+        A valid heading clears read and circuit faults; calibration load faults
+        are cleared only by a successful reload.
+        """
         if key in self._logged_states:
             return
 

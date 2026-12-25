@@ -1,6 +1,6 @@
 """MISOL reading -> sensor worker -> image label, using the real code at each step.
 
-Needs the image processing libraries, so it has its own CI job.
+Needs the image processing libraries.
 """
 import multiprocessing
 import sys

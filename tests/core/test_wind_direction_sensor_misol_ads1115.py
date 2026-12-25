@@ -221,16 +221,16 @@ def test_uncalibrated_table_is_logged(caplog, metadata, warned):
         integration.default_calibration_path().write_text(json.dumps(data))
 
     make_sensor()
-    assert ('uncalibrated' in caplog.text) is warned
+    assert ('uncalibrated nominal table' in caplog.text) is warned
 
 
 def test_warning_after_calibration_is_deleted(caplog):
     integration.default_calibration_path().write_text(DirectionTable.from_resistances().to_json())
     sensor = make_sensor()
-    assert 'uncalibrated' not in caplog.text
+    assert 'uncalibrated nominal table' not in caplog.text
     sensor.calibration_file.unlink()
     sensor.update()
-    assert 'uncalibrated' in caplog.text
+    assert 'uncalibrated nominal table' in caplog.text
 
 
 def named_sensors(heading, classname='blinka_wind_direction_sensor_misol_ads1115'):

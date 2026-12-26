@@ -1027,3 +1027,23 @@ def test_extra_blob_waits_only_in_active_moon_mode(night, moonmode, enabled, foc
     client._expUtils = SimpleNamespace()
     client.setCcdExposure(15, 75, 1, sync=sync, sqm_exposure=sqm)
     assert (client._moon_capture is not None and client._moon_capture.status == 'waiting') is waiting
+
+
+@pytest.mark.parametrize('roi', [
+    (-1, 0, 80, 80),
+    (0, -1, 80, 80),
+    (0, 0, 81, 80),
+    (0, 0, 80, 81),
+    (1, 0, 1, 80),
+    (0, 1, 80, 1),
+    (0, 0, 80.0, 80),
+    (0, 0, True, 80),
+    (0, 0, 80),
+    None,
+])
+def test_invalid_roi_is_rejected_before_image_slicing(roi):
+    image = numpy.full((80, 80), 25, numpy.uint8)
+    before = image.copy()
+    with pytest.raises(ValueError, match='ROI'):
+        moon.blend(image, lunar_patch(), roi)
+    numpy.testing.assert_array_equal(image, before)

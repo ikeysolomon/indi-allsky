@@ -25,6 +25,11 @@ from indi_allsky.version import __config_level__
 from tests.test_sensor_slots import execute, method, owner, tree
 
 
+@pytest.fixture(autouse=True)
+def capture_sensor_logs(monkeypatch):
+    monkeypatch.setattr(logging.getLogger('indi_allsky'), 'propagate', True)
+
+
 @pytest.fixture
 def config_endpoint(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
@@ -49,7 +54,9 @@ def config_endpoint(monkeypatch, tmp_path):
     namespace.update(__package__='indi_allsky.flask')
     execute(forms.body, namespace)
     namespace.update(
-        SENSOR_DEFAULTS=sensor_slots.SENSOR_DEFAULTS, OrderedDict=OrderedDict,
+        SENSOR_DEFAULTS=sensor_slots.SENSOR_DEFAULTS, SENSOR_LETTERS=sensor_slots.SENSOR_LETTERS,
+        SENSOR_FIELDS=sensor_slots.SENSOR_FIELDS, sensor_form_data=sensor_slots.sensor_form_data,
+        OrderedDict=OrderedDict,
         Path=Path, datetime=datetime, timezone=timezone, Fernet=Fernet,
         ConfigSaveException=ConfigSaveException, app=flask.current_app,
         logger=logging.getLogger('sensor-tests'), __config_level__=__config_level__,
@@ -89,7 +96,7 @@ def config_endpoint(monkeypatch, tmp_path):
                             email='system@example.org', active=True, admin=True))
         Config = namespace['IndiAllSkyConfig']
         defaults = copy.deepcopy(Config._base_config)
-        defaults.update(IMAGE_FOLDER='.', VARLIB_FOLDER='.')
+        defaults.update(IMAGE_FOLDER='.', VARLIB_FOLDER='.', IMAGE_EXPORT_FOLDER='.')
         for letter in sensor_slots.SENSOR_LETTERS[6:]:
             for field in sensor_slots.SENSOR_FIELDS:
                 del defaults['TEMP_SENSOR'][letter + '_' + field]
@@ -182,8 +189,9 @@ def test_new_mlx_slot_is_available_in_cloudiness_form(config_endpoint, monkeypat
     with client.application.test_request_context('/config'):
         form = context()['form_config']
     assert Config().config['TEMP_SENSOR'][letter + '_CLASSNAME'] == 'blinka_temp_sensor_mlx90614_i2c'
-    assert 'sensor_user_10' in dict(form.TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR.choices['MLX Cloudiness Sensors'])
-    assert 'sensor_user_10' in dict(form.TEMP_SENSOR__CLOUDINESS_INDEX_GROUND_SENSOR.choices['Temperature Sensors'])
+    slot = sensor_slots.SENSOR_DEFAULTS[letter]['USER_VAR_SLOT']
+    assert slot in dict(form.TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR.choices['MLX Cloudiness Sensors'])
+    assert slot in dict(form.TEMP_SENSOR__CLOUDINESS_INDEX_GROUND_SENSOR.choices['Temperature Sensors'])
 
 
 def test_omitted_configured_sensor_is_still_validated(config_endpoint):
@@ -261,6 +269,8 @@ def test_invalid_new_driver_does_not_create_saved_configuration(config_endpoint)
     {'name': 'Probe', 'count': 1.0}, {'name': 'Probe', 'count': True},
     {'name': 'Probe', 'count': -1}, {'name': 'Probe', 'count': 10**9},
     {'count': 1}, {'name': None, 'count': 1},
+    {'name': 'Probe', 'count': 1, 'labels': (), 'types': (constants.SENSOR_MISC,)},
+    {'name': 'Probe', 'count': 1, 'labels': ('Temperature',), 'types': (True,)},
 ])
 def test_malformed_driver_metadata_is_a_form_error_not_a_crash(config_endpoint, monkeypatch, metadata):
     client, Config, _, _ = config_endpoint
@@ -285,13 +295,18 @@ def test_malformed_driver_metadata_is_a_form_error_not_a_crash(config_endpoint, 
     assert Config().config_id == previous_id
 
 
-@pytest.mark.parametrize('count', [0, 1, 50])
-def test_valid_metadata_counts_preserve_existing_reading_capacity(config_endpoint, monkeypatch, count):
+@pytest.mark.parametrize('count, slot, valid', [
+    (0, 59, True), (1, 59, True), (7, 53, True),
+    (7, 54, False), (50, 10, True), (50, 11, False),
+])
+def test_valid_metadata_counts_preserve_existing_reading_capacity(config_endpoint, monkeypatch, count, slot, valid):
     client, Config, _, _ = config_endpoint
     payload = client.get('/config').get_json()
 
     class Driver:
-        METADATA = {'name': 'Probe', 'count': count}
+        METADATA = {'name': 'Probe', 'count': count,
+                    'labels': tuple('Reading ' + str(index) for index in range(count)),
+                    'types': (constants.SENSOR_TEMPERATURE,) * count}
 
         @classmethod
         def get_labels(cls, pin):
@@ -299,10 +314,13 @@ def test_valid_metadata_counts_preserve_existing_reading_capacity(config_endpoin
 
     monkeypatch.setattr(sensors, 'kernel_temp_sensor_ds18x20_w1', Driver)
     payload.update(TEMP_SENSOR__Z_CLASSNAME='kernel_temp_sensor_ds18x20_w1',
-                   TEMP_SENSOR__Z_USER_VAR_SLOT='sensor_user_10')
+                   TEMP_SENSOR__Z_USER_VAR_SLOT='sensor_user_' + str(slot))
     response = client.post('/config', json=payload)
-    assert response.status_code == 200, response.get_json()
-    assert Config().config['TEMP_SENSOR']['Z_CLASSNAME'] == 'kernel_temp_sensor_ds18x20_w1'
+    assert response.status_code == (200 if valid else 400), response.get_json()
+    if valid:
+        assert Config().config['TEMP_SENSOR']['Z_CLASSNAME'] == 'kernel_temp_sensor_ds18x20_w1'
+    else:
+        assert any('Not enough' in error for error in response.get_json()['TEMP_SENSOR__Z_USER_VAR_SLOT'])
 
 
 def test_invalid_slot_is_rejected_before_malformed_metadata(config_endpoint, monkeypatch):
@@ -335,7 +353,8 @@ def test_bad_labels_in_saved_driver_configuration_leave_editor_accessible(config
     client, Config, _, _ = config_endpoint
 
     class Driver:
-        METADATA = {'name': 'Probe', 'count': 1}
+        METADATA = {'name': 'Probe', 'count': 1, 'labels': ('Temperature',),
+                    'types': (constants.SENSOR_TEMPERATURE,)}
 
         @classmethod
         def get_labels(cls, pin):
@@ -355,18 +374,26 @@ def test_bad_labels_in_saved_driver_configuration_leave_editor_accessible(config
 
 
 def test_removed_sensor_does_not_leak_labels_into_next_form(config_endpoint):
-    client, _, _, context = config_endpoint
+    client, Config, _, context = config_endpoint
+    config = Config()
+    config.config['CHARTS']['CUSTOM'] = [
+        {'id': 'roof', 'source': 'sensor_user_59', 'label': 'Roof', 'min': None},
+    ]
+    config.save('system', 'chart configuration')
+    chart_settings = copy.deepcopy(Config().config['CHARTS'])
     payload = client.get('/config').get_json()
     payload.update(TEMP_SENSOR__Z_CLASSNAME='kernel_temp_sensor_ds18x20_w1',
                    TEMP_SENSOR__Z_LABEL='Roof probe', TEMP_SENSOR__Z_USER_VAR_SLOT='sensor_user_59')
     response = client.post('/config', json=payload)
     assert response.status_code == 200, response.get_json()
+    assert Config().config['CHARTS'] == chart_settings
     with flask.current_app.test_request_context():
         configured_form = context()['form_config']
         assert 'Roof probe' in configured_form.SENSOR_SLOT_choices['User Sensors'][59][1]
     payload['TEMP_SENSOR__Z_CLASSNAME'] = ''
     response = client.post('/config', json=payload)
     assert response.status_code == 200, response.get_json()
+    assert Config().config['CHARTS'] == chart_settings
     with flask.current_app.test_request_context():
         removed_form = context()['form_config']
         assert 'Roof probe' not in removed_form.SENSOR_SLOT_choices['User Sensors'][59][1]
@@ -405,11 +432,48 @@ def test_incomplete_sensor_defaults_match_runtime_capture_and_named_data(letter,
     assert named[index]['name'] == worker.SENSOR_SLOTS[index][1]
 
 
+@pytest.mark.parametrize('letter, slot_key, invalid', [
+    ('G', 'unknown', True), ('Z', None, True), ('C', [], True), ('F', {}, True),
+    ('G', 25.0, True), ('G', True, True),
+    ('G', 'sensor_user_35', False), ('G', 25, False),
+])
+def test_named_sensor_slot_matches_runtime_resolution(monkeypatch, caplog, letter, slot_key, invalid):
+    class Probe(sensors.kernel_temp_sensor_ds18x20_w1):
+        def __init__(self, config, label, night, astro, **kwargs):
+            self.name = label
+
+    monkeypatch.setattr(sensors, 'kernel_temp_sensor_ds18x20_w1', Probe)
+    config = {'TEMP_SENSOR': {
+        'A_CLASSNAME': 'kernel_temp_sensor_ds18x20_w1',
+        letter + '_CLASSNAME': 'kernel_temp_sensor_ds18x20_w1',
+        letter + '_USER_VAR_SLOT': slot_key,
+    }}
+    devices = sensor_slots.initialize_sensors(config, [], [])
+    device = next(device for device in devices if device.name == 'Sensor ' + letter)
+    caplog.clear()
+    with caplog.at_level(logging.ERROR, logger='indi_allsky'):
+        named = build_slot_label_map(config)
+
+    assert named[10]['key'].startswith('sensor_a_')
+    if invalid:
+        assert isinstance(device, sensors.sensor_simulator)
+        # Runtime substituted a zero-reading simulator, so the configured
+        # driver must not be advertised as a named sensor.
+        assert device.slot not in named
+        assert not any(entry['key'].startswith('sensor_' + letter.lower() + '_')
+                       for entry in named.values())
+        assert 'Invalid slot {0!r} for sensor {1}'.format(slot_key, letter) in caplog.text
+    else:
+        assert named[device.slot]['key'].startswith('sensor_' + letter.lower() + '_')
+        assert not caplog.records
+
+
 @pytest.mark.parametrize('exception', [AttributeError, DeviceControlException, SensorException])
 def test_initialization_failure_keeps_configured_slot_and_reports_error(monkeypatch, caplog, exception):
     def fail(*args, **kwargs):
         raise exception('disconnected')
 
+    fail.METADATA = sensors.kernel_temp_sensor_ds18x20_w1.METADATA
     monkeypatch.setattr(sensors, 'kernel_temp_sensor_ds18x20_w1', fail)
     with caplog.at_level(logging.ERROR, logger='indi_allsky'):
         devices = sensor_slots.initialize_sensors({'TEMP_SENSOR': {
@@ -423,8 +487,8 @@ def test_initialization_failure_keeps_configured_slot_and_reports_error(monkeypa
 
 @pytest.mark.parametrize('letter', ['A', 'G', 'Z'])
 def test_worker_falls_back_for_missing_driver_without_stopping_other_devices(monkeypatch, caplog, letter):
-    monkeypatch.setattr(sensors, 'kernel_temp_sensor_ds18x20_w1',
-                        lambda config, label, night, astro, **kwargs: SimpleNamespace(name=label))
+    monkeypatch.setattr(sensors.kernel_temp_sensor_ds18x20_w1, '__init__',
+                        lambda self, config, label, night, astro, **kwargs: setattr(self, 'name', label))
     namespace = {'__package__': 'indi_allsky'}
     execute([method('indi_allsky/sensor.py', 'init_sensors', 'SensorWorker')], namespace)
     worker = SimpleNamespace(config={'TEMP_SENSOR': {
@@ -456,8 +520,8 @@ def test_inactive_legacy_simulators_keep_original_constructor_arguments(monkeypa
 
 
 def test_sensor_test_utility_keeps_legacy_warnings_and_initializes_z(monkeypatch, caplog):
-    monkeypatch.setattr(sensors, 'kernel_temp_sensor_ds18x20_w1',
-                        lambda config, label, night, astro, **kwargs: SimpleNamespace(name=label))
+    monkeypatch.setattr(sensors.kernel_temp_sensor_ds18x20_w1, '__init__',
+                        lambda self, config, label, night, astro, **kwargs: setattr(self, 'name', label))
     namespace = {'logger': logging.getLogger('sensor-utility-tests')}
     execute([method('misc/sensor_test.py', 'init_sensors', 'TestSensors')], namespace)
     worker = SimpleNamespace(config={'TEMP_SENSOR': {

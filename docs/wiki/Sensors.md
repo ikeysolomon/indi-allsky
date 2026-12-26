@@ -26,37 +26,28 @@ Sensor values may be reported in either Celcius or Fahrenheit depending on the s
 
 ## Slots/Probes
 Sensor devices are configured alphabetically from **A through Z** on the Sensors
-tab. Only configured devices are shown initially. **Add sensor** reveals the
-next unused letter, pre-named `Sensor A`, `Sensor B`, and so on. Select its driver
-and save the configuration to enable it. **Remove** disables that device when
-the configuration is saved; it does not rename other devices.
+tab. Only configured devices are shown. **Add sensor** reveals the next unused
+letter; select its driver and save to enable it. **Remove** resets that letter to
+its defaults and disables it when saved; other devices keep their letters. Any
+custom chart that used the removed device's readings is switched to the camera
+temperature, with a note on the Admin tab so you can choose another source.
 
-Existing A-F configuration keys, pin/address defaults, and reading assignments
-are preserved. Added devices use the same `TEMP_SENSOR` keys, for example
-`G_CLASSNAME`, `G_LABEL`, and `G_USER_VAR_SLOT`. There is no database migration.
-The editor suggests a free initial reading slot when a driver is selected.
-Device slots A-Z are distinct from the shared reading slots: readings still use
-slots 10-59, and multi-probe devices consume consecutive slots. Overlap and
-capacity checks apply to all 26 devices.
+Existing A-F settings are unchanged, and G-Z use the same `TEMP_SENSOR` keys
+(for example `G_CLASSNAME`). Device letters are separate from the shared reading
+slots 10-59: each device starts at its **Initial Slot** and multi-probe devices
+use consecutive slots. When a driver is selected, the editor suggests a free
+starting slot; overlapping or out-of-range slots are rejected when saving.
 
 I2C and other non-pin Blinka sensors may leave both pin fields empty; saving
 these configurations does not require loading GPIO modules. SPI, DHT, FC37, and WH-SP-RG
 rain sensors still require a primary pin. Any supplied pin is validated, and
 GPIO initialization failures are reported on the affected device's fields.
-Reading and chart labels are isolated per configuration form, so removing or
-reconfiguring a sensor does not leave stale labels in subsequent forms.
+Reading labels are isolated per configuration form, so removing or reconfiguring
+a sensor does not leave stale labels in subsequent forms. Removing a sensor does
+not change chart settings; review any affected sources on the Charts page.
 
-Omitted sensor fields retain their saved values and remain part of overlap
-validation. In incomplete configurations, named sensor data uses the same
-default reading slots and titles as capture (including C-F slots 30, 40, 50,
-and 55); explicitly configured values are unchanged.
-Missing drivers and supported initialization failures are logged and fall back
-to a simulator at the configured slot, allowing other devices to initialize.
-Malformed driver metadata is logged and reported as a configuration field
-error rather than preventing the editor from loading.
-Capture also logs invalid metadata, slot keys, or label templates and continues
-labeling other devices and system temperatures. Zero-reading no-op simulators
-remain supported.
+Contributors: see [Sensor Slots Details](Sensor-Slots-Details) for defaults,
+fallback behavior, and the code map.
 
 Data is shared between the indi-allsky processes using a [multiprocessing Array](https://docs.python.org/3/library/multiprocessing.html#multiprocessing.Array).  **Each sensor module supports a different number of sensor probes.**  Some sensors only support a single probe, others support multiple eg temperature, humidity, pressure, etc.  The code will populate multiple slots of data based on each sensor probe.
 

@@ -3877,7 +3877,7 @@ def INDI_CONFIG_DAY_validator(*args):
     INDI_CONFIG_DEFAULTS_validator(*args)
 
 
-from ..sensor_slots import SENSOR_LETTERS, sensor_form_data, sensor_reading_count as _sensor_reading_count
+from ..sensor_slots import SENSOR_LETTERS, SENSOR_DEFAULTS, sensor_form_data, sensor_reading_count as _sensor_reading_count
 
 
 class IndiAllskyChartConfigForm(FlaskForm):
@@ -3887,6 +3887,7 @@ class IndiAllskyChartConfigForm(FlaskForm):
 
 class IndiAllskyConfigForm(FlaskForm):
     sensor_letters = SENSOR_LETTERS
+    sensor_defaults = SENSOR_DEFAULTS
 
     CAMERA_INTERFACE_choices = {
         'INDI' : (

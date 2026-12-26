@@ -29,6 +29,7 @@ from .. import constants
 from .. import asi676mc
 from .. import asi676mc_calibration
 from ..charts import build_chart_data, chart_definitions, chart_editor_context, chart_overlay_context, chart_page_context, validate_chart_configuration
+from ..sensor_slots import SENSOR_LETTERS, SENSOR_FIELDS, sensor_form_data
 from ..lens_solver import IndiAllSkyLensSolver
 from ..lens_solver import parseSolverRequestValues
 from ..lens_solver import applySolvedValuesToConfig
@@ -3337,7 +3338,6 @@ class ConfigView(FormView):
         admin_network_text = '\n'.join(network_list)
         form_data['ADMIN_NETWORKS_FLASK'] = admin_network_text
 
-        from ..sensor_slots import sensor_form_data
         form_data.update(sensor_form_data(self.indi_allsky_config))
 
         context['form_config'] = IndiAllskyConfigForm(data=form_data)
@@ -3350,8 +3350,6 @@ class AjaxConfigView(BaseView):
     decorators = [login_required]
 
     def dispatch_request(self):
-        from ..sensor_slots import sensor_form_data
-
         form_data = sensor_form_data(self.indi_allsky_config)
         form_data.update(request.json)
         form_config = IndiAllskyConfigForm(data=form_data)
@@ -4063,7 +4061,6 @@ class AjaxConfigView(BaseView):
         self.indi_allsky_config['DEVICE']['MQTT_QOS']                   = int(request.json['DEVICE__MQTT_QOS'])
         self.indi_allsky_config['DEVICE']['MQTT_TLS']                   = bool(request.json['DEVICE__MQTT_TLS'])
         self.indi_allsky_config['DEVICE']['MQTT_CERT_BYPASS']           = bool(request.json['DEVICE__MQTT_CERT_BYPASS'])
-        from ..sensor_slots import SENSOR_LETTERS, SENSOR_FIELDS
         for letter in SENSOR_LETTERS:
             for field in SENSOR_FIELDS:
                 key = letter + '_' + field

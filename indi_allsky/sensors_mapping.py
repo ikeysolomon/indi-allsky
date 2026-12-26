@@ -9,7 +9,7 @@ from typing import Dict, Any, List
 from datetime import datetime
 from functools import lru_cache
 from . import constants
-from .sensor_slots import SENSOR_DEFAULTS
+from .sensor_slots import SENSOR_DEFAULTS, sensor_reading_count, sensor_slot_index
 
 logger = logging.getLogger('indi_allsky')
 
@@ -479,10 +479,17 @@ def build_slot_label_map(config: Dict[str, Any]) -> Dict[int, Dict[str, Any]]:
         pin_1_name = temp_sensor_cfg.get(f'{letter}_PIN_1', '')
 
         try:
+            try:
+                base_index = sensor_slot_index(user_var_slot)
+            except (KeyError, TypeError):
+                # Runtime replaces this driver with a zero-reading simulator,
+                # so do not advertise the configured driver's readings.
+                logger.error('Invalid slot %r for sensor %s; using simulator at %s',
+                             user_var_slot, letter, defaults['USER_VAR_SLOT'])
+                continue
             sensor_cls = getattr(indi_allsky_sensors, classname)
-            base_index = constants.SENSOR_INDEX_MAP.get(str(user_var_slot), 10)
+            count = sensor_reading_count(sensor_cls)
             labels = sensor_cls.get_labels(pin_1_name)
-            count = sensor_cls.METADATA.get('count', 1)
             types = sensor_cls.METADATA.get('types', [constants.SENSOR_TEMPERATURE] * count)
 
             for x in range(count):

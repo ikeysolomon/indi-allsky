@@ -18,14 +18,16 @@
                 <button type="button" id="add-sensor-slot" class="tw:btn tw:btn-primary tw:btn-sm tw:self-start">Add sensor</button>
                 <p class="tw:text-xs tw:text-base-content/60" id="sensor-slot-status" role="status">Up to 26 sensors can be configured. New sensors are assigned the next available letter, A through Z. Changes take effect when saved.</p>
                 <!-- Configured sensor probes -->
-                <div class="tw:flex tw:flex-col tw:gap-3" id="sensor-slot-list" data-sensor-counts='{{ form_config.sensor_counts | tojson }}'>
+                <div class="tw:flex tw:flex-col tw:gap-3" id="sensor-slot-list" data-sensor-counts='{{ form_config.sensor_counts | tojson }}' data-sensor-defaults='{{ form_config.sensor_defaults | tojson }}'>
                     {% for letter in form_config.sensor_letters %}
                     <div class="tw:collapse tw:collapse-arrow tw:bg-base-100 tw:border tw:border-base-300 tw:rounded-[var(--radius-box)] shadow-xs" data-sensor-slot="{{ letter }}" {% if not form_config['TEMP_SENSOR__' + letter + '_CLASSNAME'].data %}hidden{% endif %}>
                         <input type="checkbox" />
                         <div class="tw:collapse-title tw:text-xs tw:font-bold tw:uppercase tw:tracking-wider tw:flex tw:items-center tw:gap-2">
                             <i class="tw:icon-[lucide--thermometer] tw:w-4 tw:h-4 tw:text-primary"></i>
                             Sensor Probe {{ letter }} Configuration
-                            <button type="button" data-remove-sensor class="tw:btn tw:btn-ghost tw:btn-xs tw:relative tw:z-10" aria-label="Remove Sensor {{ letter }}">Remove</button>
+                            <button type="button" data-remove-sensor class="tw:btn tw:btn-error tw:btn-outline tw:btn-xs tw:rounded-[var(--radius-box)] tw:relative tw:z-10" aria-label="Remove Sensor {{ letter }}">
+                                <i class="tw:icon-[lucide--trash-2] tw:w-4 tw:h-4" aria-hidden="true"></i> Remove
+                            </button>
                         </div>
                         <div class="tw:collapse-content tw:flex tw:flex-col tw:gap-4 tw:pt-2">
                             <div class="tw:grid tw:grid-cols-1 md:tw:grid-cols-3 tw:gap-4">

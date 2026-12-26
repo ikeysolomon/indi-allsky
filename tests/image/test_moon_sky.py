@@ -591,7 +591,7 @@ def test_moon_radius_is_transformed_back_to_sensor_coordinates(monkeypatch, curr
     )
     ref = reference((1800 // current_binning, 1800 // current_binning), binning=current_binning)
     altitude, azimuth = math.radians(48), math.radians(22)
-    moon_size = 1800 if current_binning == 1 else 2200
+    moon_size = 1800 if current_binning == 1 else 3600
     angular_radius = math.radians(moon_size / 3600 / 2)
     monkeypatch.setattr(
         moon_sky.ephem, 'Moon',

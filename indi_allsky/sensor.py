@@ -22,9 +22,12 @@ logger = logging.getLogger('indi_allsky')
 
 
 def _write_sensor_data(values, sensor, sensor_data):
-    # Caller must hold the values lock.
-    # Convert every reading first so a bad value cannot leave a partial write behind;
-    # returns the number of slot values written.
+    """Write a complete sensor result while the shared values lock is held.
+
+    Convert all supplied values before changing the array so a malformed reading
+    cannot leave a mixture of old and new values in the sensor's assigned slots.
+    Return the number of primary sensor readings written.
+    """
     ancillary_slots = (
         ('dew_point', constants.SENSOR_USER_DEW_POINT),
         ('frost_point', constants.SENSOR_USER_FROST_POINT),
@@ -51,7 +54,12 @@ def _write_sensor_data(values, sensor, sensor_data):
 
 
 def _record_sensor_read_times(read_times, sensor, read_count):
-    # Caller must hold the sensor values lock.
+    """Mark which slots received fresh values during this sensor update.
+
+    The caller must hold the sensor values lock. A zero timestamp invalidates unused
+    or missing readings, preventing an earlier value from being treated as current
+    after a partial update.
+    """
     if read_times is None:
         return
 
@@ -482,9 +490,20 @@ class SensorWorker(Process):
 
 
     def update_sensors(self):
+        # Older callers and test doubles may not provide the optional freshness buffer.
+        # Read the actual instance attribute; MagicMock fabricates missing attributes on access.
+        sensor_read_times = vars(self).get('sensors_user_read_time_av')
+
+        # Count named aliases so a failed sensor only invalidates aliases it owns exclusively.
+        alias_counts = {}
+        for configured_sensor in self.sensors:
+            for alias_slot in getattr(configured_sensor, 'METADATA', {}).get('alias_slots', ()):
+                alias_counts[alias_slot] = alias_counts.get(alias_slot, 0) + 1
+
         # update sensor readings
         for sensor in self.sensors:
             read_times_recorded = False
+            conversion_error = False
             try:
                 sensor_data = sensor.update()
 
@@ -492,10 +511,18 @@ class SensorWorker(Process):
                     read_count = 0
                     try:
                         read_count = _write_sensor_data(self.sensors_user_av, sensor, sensor_data)
+                    except (TypeError, ValueError, OverflowError) as e:
+                        # _write_sensor_data converts every field before writing any of
+                        # them. Preserve previous values; the finally block marks them stale.
+                        conversion_error = True
+                        logger.exception(
+                            'Invalid sensor reading on %s: %s', getattr(sensor, 'name', 'unknown'), str(e),
+                        )
+                        raise
                     finally:
-                        if self.sensors_user_read_time_av is not None:
+                        if sensor_read_times is not None:
                             # Same lock acquisition as the values, so snapshots never pair a new value with a stale timestamp.
-                            _record_sensor_read_times(self.sensors_user_read_time_av, sensor, read_count)
+                            _record_sensor_read_times(sensor_read_times, sensor, read_count)
                             read_times_recorded = True
             except SensorReadException as e:
                 logger.error('SensorReadException: {0:s}'.format(str(e)))
@@ -503,8 +530,11 @@ class SensorWorker(Process):
                     slot_count = sensor.METADATA.get('count', 1)
                     for i in range(slot_count):
                         self.sensors_user_av[sensor.slot + i] = float('nan')
-                    if self.sensors_user_read_time_av is not None:
-                        _record_sensor_read_times(self.sensors_user_read_time_av, sensor, 0)
+                    for alias_slot in sensor.METADATA.get('alias_slots', ()):
+                        if alias_counts.get(alias_slot, 0) == 1:
+                            self.sensors_user_av[alias_slot] = float('nan')
+                    if sensor_read_times is not None:
+                        _record_sensor_read_times(sensor_read_times, sensor, 0)
                         read_times_recorded = True
             except OSError as e:
                 logger.error('Sensor OSError: {0:s}'.format(str(e)))
@@ -512,15 +542,17 @@ class SensorWorker(Process):
                 logger.error('Sensor IOError: {0:s}'.format(str(e)))
             except IndexError as e:
                 logger.error('Sensor slot error: {0:s}'.format(str(e)))
-            except (TypeError, ValueError, OverflowError):
-                raise
             except Exception as e:
+                # Keep the worker resilient to sensor.update() failures, but surface
+                # malformed values returned by a sensor after atomic conversion fails.
                 logger.exception('Sensor update exception on %s: %s', getattr(sensor, 'name', 'unknown'), str(e))
+                if conversion_error:
+                    raise
             finally:
-                if not read_times_recorded and self.sensors_user_read_time_av is not None:
+                if not read_times_recorded and sensor_read_times is not None:
                     # sensor.update() failed before any value was written; only invalidate.
                     with self.sensors_user_av.get_lock():
-                        _record_sensor_read_times(self.sensors_user_read_time_av, sensor, 0)
+                        _record_sensor_read_times(sensor_read_times, sensor, 0)
 
 
     def check_dew_heater_thresholds(self):

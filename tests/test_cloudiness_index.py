@@ -1053,7 +1053,7 @@ def test_partial_sensor_read_invalidates_only_missing_channels(monkeypatch, read
 @pytest.mark.parametrize('error_type', [TypeError, ValueError, OverflowError])
 @pytest.mark.parametrize('during_conversion', [False, True])
 @pytest.mark.parametrize('with_timestamps', [False, True])
-def test_unexpected_sensor_errors_propagate_and_invalidate_readings(error_type, during_conversion, with_timestamps):
+def test_conversion_errors_propagate_and_invalidate_freshness(error_type, during_conversion, with_timestamps):
     class InvalidReading:
         def __float__(self):
             raise error_type('Unexpected sensor error')
@@ -1072,7 +1072,11 @@ def test_unexpected_sensor_errors_propagate_and_invalidate_readings(error_type, 
         sensors=[Sensor()], sensors_user_av=Array('f', [0.0] * 110),
         sensors_user_read_time_av=read_times,
     )
-    with pytest.raises(error_type, match='Unexpected sensor error'):
+    if during_conversion:
+        with pytest.raises(error_type, match='Unexpected sensor error'):
+            SensorWorker.update_sensors(worker)
+    else:
+        # Sensor update exceptions are logged and isolated so other sensors continue.
         SensorWorker.update_sensors(worker)
     assert worker.sensors_user_av[:] == [0.0] * 110
     if with_timestamps:
@@ -1453,6 +1457,40 @@ def test_sensor_poll_only_locks_and_tracks_freshness_when_enabled(monkeypatch, e
         assert timestamps is None
 
 
+
+@pytest.mark.parametrize('bad_value', [
+    'not-a-number',
+    object(),
+])
+def test_malformed_sensor_reading_preserves_values_and_invalidates_freshness(bad_value, caplog):
+    from multiprocessing import Array
+
+    class Sensor:
+        name = 'Malformed MLX sensor'
+        slot = 10
+        METADATA = {'count': 2, 'alias_slots': (105,)}
+
+        def update(self):
+            return {'data': (bad_value, -5.0)}
+
+    values = Array('f', [42.0] * 110)
+    read_times = Array('d', [100.0] * 110)
+    worker = SimpleNamespace(
+        sensors=[Sensor()], sensors_user_av=values, sensors_user_read_time_av=read_times,
+    )
+
+    with pytest.raises((TypeError, ValueError)):
+        SensorWorker.update_sensors(worker)
+
+    # Conversion is atomic: no partial value or alias update is published.
+    assert values[10] == 42.0
+    assert values[11] == 42.0
+    assert values[105] == 42.0
+    # The old values remain stored but cannot be treated as fresh.
+    assert read_times[10] == 0.0
+    assert read_times[11] == 0.0
+    assert 'Invalid sensor reading on Malformed MLX sensor' in caplog.text
+
 def test_sensor_restart_clears_read_validity_and_passes_shared_timestamps(monkeypatch):
     function = _source_member('allsky.py', 'IndiAllSky', '_startSensorWorker')
     namespace = {'__package__': 'indi_allsky', 'logger': logging.getLogger('test')}
@@ -1506,8 +1544,10 @@ def test_mqtt_cloudiness_topic_follows_feature_setting(config, value, expected):
     assert messages['message_list'] == expected_messages
 
 
-@pytest.mark.parametrize('value', [50.0, 0.0, None])
-def test_status_json_includes_numeric_or_null_cloudiness(value, tmp_path):
+@pytest.mark.parametrize('value, expected', [
+    (50.0, 50.0), (0.0, 0.0), (None, None), (MagicMock(), None),
+])
+def test_status_json_includes_numeric_or_null_cloudiness(value, expected, tmp_path):
     function = _source_member('image.py', 'ImageWorker', 'write_status_json')
     namespace = {'constants': constants, 'io': io, 'json': json, 'math': math}
     _exec_source('image.py', [function], namespace)
@@ -1527,4 +1567,36 @@ def test_status_json_includes_numeric_or_null_cloudiness(value, tmp_path):
     )
     namespace['write_status_json'](worker, SimpleNamespace(**attributes), 100, 100)
     status = json.loads((tmp_path / 'indi_allsky_status.json').read_text(encoding='utf-8'))
-    assert status['cloudiness_index'] == value
+    assert status['cloudiness_index'] == expected
+
+
+
+def test_disabled_cloudiness_form_keeps_legacy_payloads_valid():
+    from types import SimpleNamespace
+
+    validator = _source_member('flask/forms.py', 'CLOUDINESS_INDEX_TEMP_UNIT_validator')
+    namespace = {}
+    _exec_source('flask/forms.py', [validator], namespace)
+
+    form = SimpleNamespace(
+        TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE=SimpleNamespace(data=False),
+        TEMP_DISPLAY_choices=(('c', 'Celsius'), ('f', 'Fahrenheit'), ('k', 'Kelvin')),
+    )
+    field = SimpleNamespace(data=None)
+    namespace['CLOUDINESS_INDEX_TEMP_UNIT_validator'](form, field)
+
+    assert field.data == 'c'
+
+
+def test_cloudiness_sensor_field_uses_its_configured_choice_validator():
+    field = _source_assignment(
+        _source_member('flask/forms.py', 'IndiAllskyConfigForm').body,
+        'TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR',
+    )
+    validate_choice = next(
+        keyword.value.value
+        for keyword in field.value.keywords
+        if keyword.arg == 'validate_choice'
+    )
+
+    assert validate_choice is False

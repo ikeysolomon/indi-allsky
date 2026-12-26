@@ -837,7 +837,7 @@ def test_capture_writer_saves_identical_composited_latest_and_archive_images(sav
 
 
 @pytest.mark.parametrize('display, expected', [('c', 10), ('f', 50), ('k', 283.15)])
-@pytest.mark.parametrize('cloudiness', [None, 57.5])
+@pytest.mark.parametrize('cloudiness', [None, 0.0, 57.5, 'N/A'])
 def test_shared_image_metadata_preserves_capture_sensor_values_and_units(saved_chart_worker, display, expected, cloudiness):
     from indi_allsky.charts import SENSOR_SOURCES
 
@@ -863,8 +863,8 @@ def test_shared_image_metadata_preserves_capture_sensor_values_and_units(saved_c
         assert metadata['sensor_user_{0}'.format(index)] == index
     assert 'sensor_user_60' not in metadata
     assert metadata['camera_sqm_raw_mag'] == 21.3
-    assert ('cloudiness_index' in metadata) is (cloudiness is not None)
-    if cloudiness is not None:
+    assert ('cloudiness_index' in metadata) is isinstance(cloudiness, (int, float))
+    if isinstance(cloudiness, (int, float)):
         assert metadata['cloudiness_index'] == cloudiness
     assert capture_chart_metadata(worker.config, worker.ref, worker.image_processor.camera_sqm_raw_mag,
                                   worker.sensors_temp_av, worker.sensors_user_av) == metadata

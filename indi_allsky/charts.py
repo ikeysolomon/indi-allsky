@@ -367,7 +367,7 @@ def capture_chart_metadata(config, i_ref, camera_sqm_raw_mag, sensors_temp, sens
     """
     metadata = {source: getattr(i_ref, source) for source in METADATA_SOURCES if source not in ('camera_sqm_raw_mag', 'cloudiness_index')}
     metadata.update(uptime=i_ref.uptime, camera_sqm_raw_mag=camera_sqm_raw_mag)
-    if i_ref.cloudiness_index is not None:
+    if isinstance(i_ref.cloudiness_index, (int, float)):
         metadata['cloudiness_index'] = i_ref.cloudiness_index
     for index, temperature in enumerate(sensors_temp):
         if config.get('TEMP_DISPLAY') == 'f':

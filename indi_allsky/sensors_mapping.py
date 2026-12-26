@@ -79,6 +79,11 @@ CLOUD_SKY_TEMP_LABEL = 'Sky Temperature'
 
 
 def _get_cloudiness_temperature_offsets(classname, temperature_label):
+    """Find temperature readings by their driver metadata label, not slot number.
+
+    Multi-reading sensors can expose sky and ambient temperatures in different
+    positions, so the label is the stable way to identify the intended channel.
+    """
     from .devices import sensors as indi_allsky_sensors
 
     try:
@@ -94,6 +99,11 @@ def _get_cloudiness_temperature_offsets(classname, temperature_label):
 
 
 def get_cloudiness_ground_sensor_offsets(classname):
+    """Return ambient-temperature offsets for supported multi-reading drivers.
+
+    Restricting this lookup to known driver families avoids interpreting unrelated
+    sensor labels as the ground reference for the cloudiness calculation.
+    """
     if not isinstance(classname, str) or not classname.startswith(('blinka_', 'cpads_', 'kernel_')):
         return ()
 
@@ -101,7 +111,11 @@ def get_cloudiness_ground_sensor_offsets(classname):
 
 
 def get_fresh_sensor_value(values, read_times, index, now=None, max_age=60.0):
-    """Return a fresh reading for a non-negative, in-range sensor index."""
+    """Return a finite reading only when its recorded update is recent enough.
+
+    Missing timestamps, invalid values and readings older than max_age are treated as
+    unavailable; zero remains a valid sensor value when it has a fresh timestamp.
+    """
     if read_times is None:
         return None
 
@@ -124,6 +138,11 @@ def get_fresh_sensor_value(values, read_times, index, now=None, max_age=60.0):
 
 
 def _display_temperature_to_celsius(value: float, temp_display: str) -> float:
+    """Convert a configured reference temperature to Celsius for comparison.
+
+    The calibration equation uses temperature differences, so normalizing all
+    references first keeps Celsius, Fahrenheit and Kelvin settings consistent.
+    """
     if temp_display == 'f':
         return (value - 32.0) * 5.0 / 9.0
 
@@ -138,7 +157,13 @@ def _normalize_cloudiness_calibration(
     clear_ground_temp, cloudy_ground_temp,
     temp_unit='c', coefficient=1.0,
 ):
-    """Return (clear reference delta, clear-to-cloudy delta span) in Celsius, or None."""
+    """Return clear-reference delta and clear-to-cloudy span in Celsius, or None.
+
+    Normalizing the four reference temperatures before comparing them allows the
+    configured display unit to vary without changing the calibration's meaning.
+    The coefficient applies to sky readings only, matching the sensor calibration
+    model; a span of 2 C or less is too small for a useful separation.
+    """
     try:
         coefficient = float(coefficient)
         references = tuple(_display_temperature_to_celsius(float(value), temp_unit)
@@ -167,7 +192,11 @@ def validate_cloudiness_calibration(
     clear_ground_temp, cloudy_ground_temp,
     temp_unit='c', coefficient=1.0,
 ):
-    """Require a finite calibration separation greater than 2 C in any reference unit."""
+    """Check that the supplied references form a usable, finite calibration.
+
+    This lightweight validator shares the normalization rules used by the runtime
+    calculation, so form validation cannot accept a calibration the worker rejects.
+    """
     return _normalize_cloudiness_calibration(
         clear_sky_temp, cloudy_sky_temp, clear_ground_temp, cloudy_ground_temp,
         temp_unit=temp_unit, coefficient=coefficient) is not None

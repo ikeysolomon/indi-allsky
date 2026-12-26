@@ -51,16 +51,35 @@ function page(template, night, day, useNightColor = false) {
         $('#IMAGE_DENOISE_STRENGTH' + suffix).value = 4;
     }
     const context = vm.createContext({ $ });
-    for (const id of ['USE_NIGHT_COLOR', 'IMAGE_DENOISE', 'IMAGE_DENOISE_DAY']) {
-        const match = source.match(new RegExp(
-            "\\$\\('#" + id + "'\\)\\.on\\('change', function\\(\\) \\{([\\s\\S]*?)\\n\\}\\);"
-        ));
-        if (match) handlers.set(id, vm.runInContext('(function() {' + match[1] + '\n})', context));
+    if (template === 'config.html') {
+        for (const name of [
+            'updateNightColorVisibility', 'updateDenoiseVisibility',
+            'updateNightDenoiseVisibility', 'updateDayDenoiseVisibility',
+        ]) {
+            const match = source.match(new RegExp('function ' + name + '\\([^)]*\\) \\{[\\s\\S]*?\\n\\}'));
+            assert.ok(match, `${name} must exist`);
+            vm.runInContext(match[0], context);
+        }
+        for (const [id, name] of [
+            ['USE_NIGHT_COLOR', 'updateNightColorVisibility'],
+            ['IMAGE_DENOISE', 'updateNightDenoiseVisibility'],
+            ['IMAGE_DENOISE_DAY', 'updateDayDenoiseVisibility'],
+        ]) {
+            assert.ok(source.includes(`$('#${id}').on('change', ${name});`));
+            handlers.set(id, context[name]);
+            assert.ok(source.includes(`    ${name}();`));
+            context[name]();
+        }
+    } else {
+        const match = source.match(
+            /\$\('#IMAGE_DENOISE'\)\.on\('change', function\(\) \{([\s\S]*?)\n\}\);/
+        );
+        assert.ok(match);
+        handlers.set('IMAGE_DENOISE', vm.runInContext('(function() {' + match[1] + '\n})', context));
+        const initial = source.match(/    \/\/ Initial denoise state\n([\s\S]*?)\n    init\(\);/);
+        assert.ok(initial);
+        vm.runInContext(initial[1], context);
     }
-    const initial = template === 'config.html'
-        ? source.match(/    \/\/ Night color settings\n([\s\S]*?)    \/\/ Night timelapse settings/)[1]
-        : source.match(/    \/\/ Initial denoise state\n([\s\S]*?)\n    init\(\);/)[1];
-    vm.runInContext(initial, context);
     return {
         $,
         change(id, value) {
@@ -78,8 +97,9 @@ for (const night of methods) {
                 const p = page('config.html', night, day, useNightColor);
                 assert.equal(p.$('#bilateral-settings').visible, night === 'bilateral');
                 assert.equal(p.$('#bilateral-settings-day').visible, day === 'bilateral');
-                assert.equal(p.$('#BILATERAL_SIGMA_COLOR').disabled, night !== 'bilateral');
-                assert.equal(p.$('#BILATERAL_SIGMA_SPACE_DAY').disabled, day !== 'bilateral' || useNightColor);
+                assert.equal(p.$('#day-processing-settings').visible, !useNightColor);
+                assert.equal(p.$('#BILATERAL_SIGMA_COLOR').disabled, false);
+                assert.equal(p.$('#BILATERAL_SIGMA_SPACE_DAY').disabled, false);
                 assert.equal(p.$('#IMAGE_DENOISE_STRENGTH').value, 4);
                 assert.equal(p.$('#IMAGE_DENOISE_STRENGTH_DAY').value, 4);
             });
@@ -96,20 +116,21 @@ test('Day and Night changes are independent and retain bilateral values', () => 
             p.change('IMAGE_DENOISE' + suffix, method);
             assert.equal(p.$(row).visible, method === 'bilateral');
             assert.equal(p.$(otherRow).visible, suffix === '_DAY');
-            assert.equal(p.$('#BILATERAL_SIGMA_COLOR' + suffix).disabled, method !== 'bilateral');
+            assert.equal(p.$('#BILATERAL_SIGMA_COLOR' + suffix).disabled, false);
             assert.equal(p.$('#BILATERAL_SIGMA_SPACE' + suffix).value, 29);
             assert.equal(p.$('#BILATERAL_SIGMA_COLOR' + suffix).value, 17);
         }
     }
 });
 
-test('Use Night Color preserves Day visibility, values, and enablement rules', () => {
+test('Use Night Color hides Day settings while preserving their values', () => {
     for (const method of methods) {
         const p = page('config.html', 'wavelet', method);
         for (const checked of [true, false, true, false]) {
             p.change('USE_NIGHT_COLOR', checked);
             assert.equal(p.$('#bilateral-settings-day').visible, method === 'bilateral');
-            assert.equal(p.$('#BILATERAL_SIGMA_COLOR_DAY').disabled, checked || method !== 'bilateral');
+            assert.equal(p.$('#day-processing-settings').visible, !checked);
+            assert.equal(p.$('#BILATERAL_SIGMA_COLOR_DAY').disabled, false);
             assert.equal(p.$('#BILATERAL_SIGMA_COLOR_DAY').value, 17);
             assert.equal(p.$('#bilateral-settings').visible, false);
         }

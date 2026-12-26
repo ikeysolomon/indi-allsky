@@ -4,8 +4,10 @@ import shutil
 import subprocess
 from html.parser import HTMLParser
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from jinja2 import Environment
 
 
 class BilateralRows(HTMLParser):
@@ -45,10 +47,23 @@ def test_bilateral_rows_include_fields_and_start_hidden():
                 rows = parser.fields[field + suffix]
                 assert len(rows) == 1
                 assert rows[0]["id"] == ("bilateral-settings-day" if suffix else "bilateral-settings")
-                assert "tw:hidden" in rows[0]["class"]
                 if template == "config/image.html":
-                    assert "IMAGE_DENOISE" in rows[0]["class"]
+                    assert f"IMAGE_DENOISE{suffix}" in rows[0]["class"]
+                else:
+                    assert "tw:hidden" in rows[0]["class"].split()
                 assert "style" not in rows[0]
+
+
+@pytest.mark.parametrize("suffix", ["", "_DAY"])
+@pytest.mark.parametrize("method", ["", "wavelet", "bilateral"])
+def test_config_bilateral_initial_visibility(suffix, method):
+    template = Path(__file__).resolve().parents[2] / "indi_allsky" / "flask" / "templates" / "config" / "image.html"
+    parser = BilateralRows()
+    parser.feed(template.read_text(encoding="utf-8"))
+    row = parser.fields["BILATERAL_SIGMA_COLOR" + suffix][0]
+    form = SimpleNamespace(**{f"IMAGE_DENOISE{suffix}": SimpleNamespace(data=method)})
+    classes = Environment().from_string(row["class"]).render(form_config=form).split()
+    assert ("tw:hidden" in classes) == (method != "bilateral")
 
 
 def test_bilateral_visibility():

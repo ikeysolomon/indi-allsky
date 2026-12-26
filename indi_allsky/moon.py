@@ -469,11 +469,20 @@ def _moon_display(patch, display_patch, detail_patch, target, mask, selected, fo
 
 def blend(image, patch, roi, display_patch=None, expected=None, expected_radius=None, replacement_mask=None, detail_patch=None, preserve_transfer=False, clipping_mask=None):
     """Blend same-scale short pixels; optionally include the blown-out long footprint."""
-    x1, y1, x2, y2 = roi
+    if not isinstance(roi, (tuple, list)) or len(roi) != 4:
+        raise ValueError('Moon composite ROI must contain four integer coordinates')
+    if any(
+        isinstance(value, (bool, numpy.bool_))
+        or not isinstance(value, (int, numpy.integer))
+        for value in roi
+    ):
+        raise ValueError('Moon composite ROI must contain four integer coordinates')
+    x1, y1, x2, y2 = (int(value) for value in roi)
     if image.dtype != numpy.uint8 or patch.dtype != numpy.uint8:
         raise ValueError('Moon composite requires 8-bit display data')
     if (
-        x2 > image.shape[1] or y2 > image.shape[0]
+        x1 < 0 or y1 < 0 or x1 >= x2 or y1 >= y2
+        or x2 > image.shape[1] or y2 > image.shape[0]
         or patch.shape != image[y1:y2, x1:x2].shape
     ):
         raise ValueError('Moon composite ROI does not match image geometry')

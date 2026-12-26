@@ -729,7 +729,7 @@ def test_malformed_saved_alignment_is_rejected_without_leaking_exceptions(bad_re
 
 def test_predicted_lunar_limb_must_fit_inside_sensor(monkeypatch):
     cfg, ref = config(), reference((3600, 3600))
-    cfg['VIRTUALSKY'].update(IMAGE_CIRCLE_DIAMETER=3000, OFFSET_X=1795)
+    cfg['VIRTUALSKY'].update(IMAGE_CIRCLE_DIAMETER=3000, OFFSET_X=1796)
     manual(cfg)
     monkeypatch.setattr(
         moon_sky.ephem, 'Moon',

@@ -504,7 +504,9 @@ def blend(image, patch, roi, display_patch=None, expected=None, expected_radius=
         return False
     # Keep the lunar silhouette crisp. Only the larger long-frame bloom
     # footprint receives an outward feather below.
-    padding = 4
+    # Keep a radius-scaled safety margin around the detected limb. This is
+    # edge clearance only; the lunar alpha remains a hard, unfeathered mask.
+    padding = max(4, math.ceil(radius * 0.04))
     if x < padding or y < padding or right > gray.shape[1] - padding or bottom > gray.shape[0] - padding:
         logger.warning('Moon composite skipped: target touches ROI edge')
         return False

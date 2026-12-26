@@ -10283,7 +10283,8 @@ class LogDownloadView(BaseView):
             source = 'file'
             log_file_p = Path('/var/log/indi-allsky/indi-allsky.log')
             if not log_file_p.exists():
-                abort(404, description='No capture journal entries or legacy log file available')
+                # Preserve the legacy download endpoint response when no log is available.
+                return 'Log file does not exist'
             read_bytes = lines * 150  # approximate average line length
             log_file_seek = max(0, log_file_p.stat().st_size - read_bytes)
             try:

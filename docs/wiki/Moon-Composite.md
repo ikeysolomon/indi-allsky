@@ -3,7 +3,7 @@
 This opt-in mode takes a short exposure immediately **after** each normal night
 exposure while indi-allsky's existing moon mode is active. It rebuilds the sky
 inside the blown-out long-exposure footprint and adds the short-frame Moon
-through a separate lunar mask. The two boundaries are feathered independently.
+through a separate lunar mask. The Moon's limb remains crisp; only the outer long-exposure damage footprint is feathered.
 The Moon is not resized.
 This is replacement/alpha compositing, not a screen blend
 (which would keep an already white moon white).
@@ -183,14 +183,15 @@ one predicted lunar radius causes a skip rather than an unreliable registration.
 The plateau centroid is only an approximate short-search seed, not proof of
 the Moon's true centre.
 
-Its lunar silhouette is refined at native resolution, then clipping checks
-and feathering are applied. A robust spatial sky-illumination fit uses a ring
-outside the combined damage/lunar masks, separated from their immediate edge.
-It rebuilds a background gradient throughout the damaged area. Only the
-background-subtracted short-frame lunar signal is added through the lunar mask:
-short-frame black sky, noise and gradients are not pasted across the damage mask.
-Valid lunar interior pixels retain their detail; feathering extends outside
-that interior. Lunar intensities are matched coherently to the reconstructed sky.
+Its lunar silhouette is refined at native resolution, then clipping checks are
+applied. The lunar mask is hard-edged: no blur or inward feathering is applied,
+so the short-frame limb and interior detail remain crisp. A robust spatial
+sky-illumination fit uses a ring outside the combined damage/lunar masks,
+separated from their immediate edge. It rebuilds a background gradient throughout
+the damaged area. Only the background-subtracted short-frame lunar signal is
+added through the hard lunar mask: short-frame black sky, noise and gradients
+are not pasted across the damage mask. Lunar intensities are matched coherently
+to the reconstructed sky.
 At least 60% of the boundary samples must support the fit (and at least 16
 samples). Residual RMS must not exceed the greater of three display levels or
 5% of the boundary brightness. A structured cloud boundary that fails this
@@ -214,12 +215,11 @@ is needed, and the footprint/limb feather widths. `DEBUG` logging records the
 initially detected sensor ROI.
 Guided detection permits resolved crescents with a matching predicted extent;
 it does not require a full illuminated disk or a circular outer limb.
-Mask dilation scales at 2% of detected radius, clamped to 1-3 pixels. Gaussian
-feather radius scales at 4%, clamped to 1-4 pixels (3x3 to 9x9 kernels).
-Edge padding accounts for both. Interior detail is preserved, while the limb
-transition stays bounded rather than softening with an arbitrary fixed kernel.
-The larger long-exposure footprint has its own outer dilation and feather, each
-at 7.5% of its equivalent radius, clamped to 2-16 pixels. The detected footprint
+The detected lunar limb uses a hard mask with no Gaussian feather. A radius-scaled
+edge-clearance check (4% of detected radius, with a 4-pixel minimum) rejects
+footprints too close to the crop boundary without softening the lunar detail.
+The larger long-exposure footprint has its own outward dilation and feather,
+each at 7.5% of its equivalent radius, clamped to 2-16 pixels. The detected footprint
 is fully replaced; the fade is outside it so saturated pixels are not blended
 back into its edge. This does not soften or enlarge the
 short Moon's limb. Insufficient or unreliable sky samples cause a logged skip

@@ -397,7 +397,7 @@ test('cloudiness controls and validation coexist after sensor changes', () => {
                     return this;
                 },
                 attr(name, value) { this.attributes[name] = value; return this; },
-                toggleClass(name, hidden) { this[name] = !hidden; return this; },
+                toggleClass(name, hidden) { if (name === 'tw:hidden') this.visible = !hidden; return this; },
                 hide() { this.visible = false; return this; },
                 parents() { return $('#denoise-strength-settings'); },
                 removeClass() { this.visible = true; return this; },
@@ -455,6 +455,10 @@ test('cloudiness controls and validation coexist after sensor changes', () => {
     assert.equal(panel.visible, false);
     assert.equal(enabled.checked, false);
     assert.equal($('#windspeed-sensor-settings').visible, true);
+    windSensor.value = '';
+    windSensor.handlers.forEach(handler => handler());
+    assert.equal($('#windspeed-sensor-settings').visible, false);
+    assert.equal($('#TEMP_SENSOR__A_I2C_ADDRESS').disabled, false);
 });
 
 test('conditional processing settings survive simulated save and reload', () => {

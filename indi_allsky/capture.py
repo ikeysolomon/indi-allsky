@@ -410,6 +410,7 @@ class CaptureWorker(Process):
 
             if self.indiclient.disconnected:
                 logger.error('indiclient indicates indiserver disconnected, restarting capture process')
+                self._clearMoonCompositeOnCameraLoss()
                 return
 
 
@@ -418,6 +419,7 @@ class CaptureWorker(Process):
                 # If a [USB] camera is disconnected, it should automatically be detected when reconnected
                 # Older than 2.1.7 requires indiserver to be restarted
                 logger.error('indiclient indicates the camera has been removed, restarting capture process')
+                self._clearMoonCompositeOnCameraLoss()
                 return
 
 
@@ -690,7 +692,7 @@ class CaptureWorker(Process):
                     if waiting_for_frame:
                         if (
                             not self._shutdown and self.config.get('CAMERA_INTERFACE') == 'indi'
-                            and self.indiclient.continueMoonComposite()
+                            and self._continueMoonComposite()
                         ):
                             camera_ready = False
                             continue
@@ -2390,6 +2392,24 @@ class CaptureWorker(Process):
         db.session.commit()
 
         self.video_q.put({'task_id' : task.id})
+
+
+    def _clearMoonCompositeOnCameraLoss(self):
+        if self.config.get('CAMERA_INTERFACE') == 'indi':
+            self.indiclient.clearMoonComposite()
+
+
+    def _continueMoonComposite(self):
+        settings = self.config.get('MOON_COMPOSITE', {})
+        active = (
+            settings.get('ENABLE') and self.night and self.moonmode and not self.focus_mode
+        )
+        if not active:
+            if self.indiclient.moonCompositeInProgress():
+                logger.info('Moon composite no longer active; preserving the long exposure without lunar replacement')
+                self.indiclient.clearMoonComposite()
+            return False
+        return self.indiclient.continueMoonComposite()
 
 
     def _recoverMoonComposite(self, reason):

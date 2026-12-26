@@ -24,7 +24,7 @@ def endpoint():
     path = Path(__file__).resolve().parents[3] / 'indi_allsky/flask/views.py'
     tree = ast.parse(path.read_text(encoding='utf-8'))
     node = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'AjaxLensSolverView')
-    namespace = dict(BaseView=object, login_required=lambda f: f, threading=threading,
+    namespace = dict(__name__='indi_allsky.flask.views', BaseView=object, login_required=lambda f: f, threading=threading,
                      app=flask.current_app, current_user=SimpleNamespace(is_admin=True, username='test'),
                      request=flask.request, jsonify=flask.jsonify, datetime=datetime, timedelta=timedelta,
                      parseSolverRequestValues=parseSolverRequestValues,

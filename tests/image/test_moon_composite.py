@@ -156,6 +156,30 @@ def test_bright_sky_does_not_flatten_native_lunar_detail(color, sky):
     numpy.testing.assert_array_equal(image[:30], original[:30])
 
 
+def test_crushed_display_transfer_uses_lunar_percentile_range_for_shadow_detail():
+    image = numpy.full((160, 160), 243, numpy.uint8)
+    replacement = numpy.zeros_like(image)
+    cv2.circle(replacement, (80, 80), 36, 1, -1)
+    short = numpy.full_like(image, 3)
+    cv2.circle(short, (80, 80), 12, 180, -1)
+    cv2.circle(short, (77, 80), 4, 90, -1)
+    detail = short.astype(numpy.uint16) * 256
+
+    assert moon.blend(
+        image, short, (0, 0, 160, 160),
+        display_patch=numpy.full_like(short, 50),
+        detail_patch=detail, replacement_mask=replacement,
+        expected=(80, 80), expected_radius=12,
+    )
+
+    # The low lunar percentile becomes the recovered lunar black point,
+    # rather than being clipped after mapping native zero onto bright sky.
+    assert image[80, 77] <= 190
+    assert image[80, 86] >= 245
+    assert int(image[80, 86]) - int(image[80, 77]) >= 55
+    assert image[80, 55] == 243
+
+
 def test_expanded_mask_does_not_hide_short_exposure_clipping():
     short = lunar_patch()
     long = numpy.full_like(short, 25)

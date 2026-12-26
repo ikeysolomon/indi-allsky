@@ -410,6 +410,7 @@ class CaptureWorker(Process):
 
             if self.indiclient.disconnected:
                 logger.error('indiclient indicates indiserver disconnected, restarting capture process')
+                self._clearMoonCompositeOnCameraLoss()
                 return
 
 
@@ -418,6 +419,7 @@ class CaptureWorker(Process):
                 # If a [USB] camera is disconnected, it should automatically be detected when reconnected
                 # Older than 2.1.7 requires indiserver to be restarted
                 logger.error('indiclient indicates the camera has been removed, restarting capture process')
+                self._clearMoonCompositeOnCameraLoss()
                 return
 
 
@@ -690,7 +692,7 @@ class CaptureWorker(Process):
                     if waiting_for_frame:
                         if (
                             not self._shutdown and self.config.get('CAMERA_INTERFACE') == 'indi'
-                            and self.indiclient.continueMoonComposite()
+                            and self._continueMoonComposite()
                         ):
                             camera_ready = False
                             continue
@@ -1549,11 +1551,6 @@ class CaptureWorker(Process):
             ccd_exposure_default = minimum_exposure
 
 
-        # sanity check
-        if ccd_gain_default > gain_night:
-            ccd_gain_default = gain_night
-        if ccd_gain_default < gain_day:
-            ccd_gain_default = gain_day
 
 
         if self._expUtils.EXPOSURE_CURRENT < 0:
@@ -1565,9 +1562,6 @@ class CaptureWorker(Process):
 
         logger.info('Default CCD exposure: %0.6f', ccd_exposure_default)
 
-
-        self._expUtils.GAIN_CURRENT = ccd_gain_default
-        self._expUtils.GAIN_NEXT = ccd_gain_default
 
         self._expUtils.GAIN_MAX_NIGHT = gain_night
         self._expUtils.GAIN_MAX_MOONMODE = gain_moonmode
@@ -1585,6 +1579,9 @@ class CaptureWorker(Process):
             # auto-gain
             self._expUtils.GAIN_MIN_NIGHT = gain_day
             self._expUtils.GAIN_MIN_MOONMODE = gain_day
+
+
+        ccd_gain_default = self._setInitialGain(ccd_gain_default)
 
 
         logger.info('Minimum CCD gain: %0.3f (day)', self._expUtils.GAIN_MIN_DAY)
@@ -2382,6 +2379,24 @@ class CaptureWorker(Process):
         self.video_q.put({'task_id' : task.id})
 
 
+    def _clearMoonCompositeOnCameraLoss(self):
+        if self.config.get('CAMERA_INTERFACE') == 'indi':
+            self.indiclient.clearMoonComposite()
+
+
+    def _continueMoonComposite(self):
+        settings = self.config.get('MOON_COMPOSITE', {})
+        active = (
+            settings.get('ENABLE') and self.night and self.moonmode and not self.focus_mode
+        )
+        if not active:
+            if self.indiclient.moonCompositeInProgress():
+                logger.info('Moon composite no longer active; preserving the long exposure without lunar replacement')
+                self.indiclient.clearMoonComposite()
+            return False
+        return self.indiclient.continueMoonComposite()
+
+
     def _recoverMoonComposite(self, reason):
         logger.error(
             'Moon composite suspended until configuration reload/restart: %s. '
@@ -2392,10 +2407,20 @@ class CaptureWorker(Process):
         long_request = self.indiclient.clearMoonComposite()
         self.indiclient.abortCcdExposure()
         self.indiclient.disconnectServer()
-        with app.app_context():
-            self._initialize()
-            self.indiclient.waitForCcdExposureReady(self.exposure_timeout)
-            self._pre_run_tasks()
+        attempts = 3
+        for attempt in range(1, attempts + 1):
+            try:
+                with app.app_context():
+                    self._initialize()
+                    self.indiclient.waitForCcdExposureReady(self.exposure_timeout)
+                    self._pre_run_tasks()
+                break
+            except (IndiServerException, CameraException, TimeOutException, RuntimeError) as e:
+                if attempt == attempts:
+                    raise
+                logger.error('Camera reconnect %d/%d failed: %s', attempt, attempts, e)
+                self.indiclient.disconnectServer()
+                time.sleep(5)
         if long_request is not None:
             exposure, gain, binning = long_request
             self._expUtils.EXPOSURE_NEXT = exposure
@@ -2404,19 +2429,45 @@ class CaptureWorker(Process):
         self.reconfigure_camera = True
 
 
+    def _setInitialGain(self, ccd_gain_default):
+        # Clamp the configured default against the active exposure profile.
+        if not self.night_av[constants.NIGHT_NIGHT]:
+            gain_min = self._expUtils.GAIN_MIN_DAY
+            gain_max = self._expUtils.GAIN_MAX_DAY
+        elif self.night_av[constants.NIGHT_MOONMODE]:
+            gain_min = self._expUtils.GAIN_MIN_MOONMODE
+            gain_max = self._expUtils.GAIN_MAX_MOONMODE
+        else:
+            gain_min = self._expUtils.GAIN_MIN_NIGHT
+            gain_max = self._expUtils.GAIN_MAX_NIGHT
+
+        ccd_gain_default = max(gain_min, min(ccd_gain_default, gain_max))
+        self._expUtils.GAIN_CURRENT = ccd_gain_default
+        self._expUtils.GAIN_NEXT = ccd_gain_default
+        return ccd_gain_default
+
+
     def shoot(self, exposure, gain, binning, sync=True, timeout=None, sqm_exposure=False):
         # sqm used for an image taking at a specific exposure/gain for a controlled SQM measurement
         logger.info('Taking %0.6fs exposure (gain %0.3f / bin %d)', exposure, gain, binning)
 
         moon = self.config.get('MOON_COMPOSITE', {})
-        if (
+        bracket = (
             moon.get('ENABLE') and not self.moon_composite_suspended and self.night and self.moonmode
             and not self.focus_mode and not sqm_exposure and not sync
             and exposure > moon.get('EXPOSURE', 0.001)
-        ):
+        )
+        if bracket:
             self.indiclient.beginMoonComposite(exposure, gain, binning)
 
-        self.indiclient.setCcdExposure(exposure, gain, binning, sync=sync, timeout=timeout, sqm_exposure=sqm_exposure)
+        try:
+            self.indiclient.setCcdExposure(exposure, gain, binning, sync=sync, timeout=timeout, sqm_exposure=sqm_exposure)
+        except Exception as exc:
+            if bracket:
+                self.indiclient.failMoonComposite('unable to start long Moon exposure: {0}'.format(exc))
+                logger.exception('Moon bracket failed while starting long exposure')
+                return
+            raise
 
 
     def setTimeSystemd(self, new_datetime_utc):

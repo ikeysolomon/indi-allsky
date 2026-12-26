@@ -80,7 +80,8 @@ def logs(monkeypatch, tmp_path):
     nodes = [node for node in ast.parse(source.read_text(encoding='utf-8')).body
              if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and node.name in names]
     namespace = dict(
-        BaseView=object, login_required=lambda value: value, app=flask.current_app,
+        BaseView=object, login_required=lambda value: value,
+        admin_required=lambda value: value, app=flask.current_app,
         Response=flask.Response, stream_with_context=flask.stream_with_context,
         send_file=flask.send_file, request=flask.request, abort=flask.abort,
         io=io, datetime=datetime,

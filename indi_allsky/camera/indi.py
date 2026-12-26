@@ -148,6 +148,8 @@ class IndiClient(PyIndi.BaseClient):
             if self.config.get('MOON_COMPOSITE', {}).get('ENABLE') else None
         )
         self._moon_capture_id = 0
+        # Camera DATE-OBS values are compared with other camera values, not the host clock.
+        self._moon_last_frame = None
         self._moon_composite_lock = RLock()
 
         self.exposureStartTime = 0
@@ -312,8 +314,33 @@ class IndiClient(PyIndi.BaseClient):
         return self._indi_allsky_camera_name
 
 
+    @staticmethod
+    def _moonCompositeConfigSignature(config):
+        moon = config.get('MOON_COMPOSITE', {})
+        moon_mode = config.get('CCD_CONFIG', {}).get('MOONMODE', {})
+        return (
+            bool(moon.get('ENABLE')),
+            float(moon.get('EXPOSURE', 0.001)),
+            moon_mode.get('GAIN'),
+            moon_mode.get('BINNING'),
+        )
+
+
     def updateConfig(self, new_config):
-        self.config = new_config
+        with self._moon_composite_lock:
+            capture = self._moon_capture
+            if (
+                capture is not None and capture.long_request is not None
+                and capture.status in ('prepared', 'waiting', 'received')
+                and capture.config_signature is not None
+                and capture.config_signature != self._moonCompositeConfigSignature(new_config)
+            ):
+                logger.warning(
+                    'Moon bracket %d cancelled because Moon composite settings changed during capture',
+                    capture.id,
+                )
+                self.clearMoonComposite()
+            self.config = new_config
 
 
     def newDevice(self, d):
@@ -453,7 +480,13 @@ class IndiClient(PyIndi.BaseClient):
                         captured_at = parser.parse(str(date_obs))
                         if captured_at.tzinfo is None:
                             captured_at = captured_at.replace(tzinfo=timezone.utc)
-                        stale = captured_at.timestamp() < self.exposureStartTime - 1.0
+                        date_obs_ts = captured_at.timestamp()
+                        # Camera and host clocks may disagree, so only compare camera times.
+                        stale = self._moon_last_frame is not None and (
+                            date_obs_ts < self._moon_last_frame[0]
+                            or (date_obs_ts == self._moon_last_frame[0]
+                                and exposure_matches(self._moon_last_frame[1], self.exposure))
+                        )
                     except (ValueError, TypeError, OverflowError) as e:
                         logger.warning(
                             'Ignoring Moon bracket %d BLOB: invalid DATE-OBS=%r (%s); '
@@ -463,8 +496,8 @@ class IndiClient(PyIndi.BaseClient):
                         return
                     if stale:
                         logger.warning(
-                            'Ignoring stale Moon bracket %d BLOB: DATE-OBS=%r predates this exposure; '
-                            'check camera/host clocks and driver timestamps.',
+                            'Ignoring stale Moon bracket %d BLOB: DATE-OBS=%r is not newer than the last frame; '
+                            'check driver timestamps.',
                             capture.id, date_obs,
                         )
                         return
@@ -476,6 +509,8 @@ class IndiClient(PyIndi.BaseClient):
                     f_tmpfile_p = Path(f_tmpfile.name)
                     hdulist.writeto(f_tmpfile)
             file_written = True
+            if bracket and hdulist[0].header.get('DATE-OBS'):
+                self._moon_last_frame = (date_obs_ts, self.exposure)
         except (OSError, ValueError, fits.verify.VerifyError) as e:
             logger.error('Invalid camera FITS BLOB: %s; waiting for another frame or exposure timeout', e)
             return
@@ -568,6 +603,7 @@ class IndiClient(PyIndi.BaseClient):
             self._moon_capture = MoonCapture(
                 self._moon_capture_id, long_request=(exposure, gain, binning), phase='long',
                 short_exposure=self.config.get('MOON_COMPOSITE', {}).get('EXPOSURE', 0.001),
+                config_signature=self._moonCompositeConfigSignature(self.config),
             )
 
 
@@ -583,8 +619,25 @@ class IndiClient(PyIndi.BaseClient):
             exposure = capture.short_exposure
             capture.phase = 'short'
             capture.status = 'prepared'
-        self.setCcdExposure(exposure, gain, binning, sync=False)
+        try:
+            self.setCcdExposure(exposure, gain, binning, sync=False)
+        except Exception as exc:
+            with self._moon_composite_lock:
+                if self._moon_capture is capture:
+                    capture.failure = 'unable to start short Moon exposure: {0}'.format(exc)
+                    capture.status = 'failed'
+            logger.exception('Moon bracket %d failed while starting short exposure', capture.id)
+            return False
         return True
+
+
+    def failMoonComposite(self, reason):
+        with self._moon_composite_lock:
+            capture = self._moon_capture
+            if capture is None or capture.status in ('complete', 'cancelled', 'failed'):
+                return
+            capture.failure = str(reason)
+            capture.status = 'failed'
 
 
     def moonCompositeInProgress(self):

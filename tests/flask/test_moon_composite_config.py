@@ -201,7 +201,8 @@ def test_rendered_controls_and_submission_registration():
 
 def test_conditional_moon_controls_javascript():
     node = shutil.which('node')
-    assert node, 'Node.js is required to test the configuration controls'
+    if node is None:
+        pytest.skip('Node.js is required to test the configuration controls')
     result = subprocess.run(
         [node, '--test', str(Path(__file__).with_name('moon_composite_config.test.cjs'))],
         capture_output=True, text=True, encoding='utf-8', timeout=30,

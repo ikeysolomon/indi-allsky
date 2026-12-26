@@ -723,6 +723,7 @@ def capture_worker():
     worker = cls()
     worker.config = {'CAMERA_INTERFACE': 'indi', 'MOON_COMPOSITE': {'ENABLE': True, 'EXPOSURE': 0.001}}
     worker.indiclient = mock.Mock()
+    worker._continueMoonComposite = lambda: worker.indiclient.continueMoonComposite()
     worker.night = True
     worker.moonmode = True
     worker.focus_mode = False
@@ -970,7 +971,7 @@ def test_fits_roi_composite_reuses_normal_decoder(tmp_path, mode, bits, sensor_s
 @pytest.mark.parametrize('mismatch', ['gain', 'binning', 'camera_id', 'exposure'])
 def test_mismatched_pair_is_logged_and_preserves_image(mismatch, caplog):
     cls = isolated_class('processing.py', 'ImageProcessor', {'composite_moon'}, {
-        'time': time, 'logger': logging.getLogger('indi_allsky'), 'constants': constants,
+        'cv2': cv2, 'time': time, 'logger': logging.getLogger('indi_allsky'), 'constants': constants,
         '__name__': 'indi_allsky.processing', '__package__': 'indi_allsky',
     })
     processor = cls()
@@ -1027,3 +1028,23 @@ def test_extra_blob_waits_only_in_active_moon_mode(night, moonmode, enabled, foc
     client._expUtils = SimpleNamespace()
     client.setCcdExposure(15, 75, 1, sync=sync, sqm_exposure=sqm)
     assert (client._moon_capture is not None and client._moon_capture.status == 'waiting') is waiting
+
+
+@pytest.mark.parametrize('roi', [
+    (-1, 0, 80, 80),
+    (0, -1, 80, 80),
+    (0, 0, 81, 80),
+    (0, 0, 80, 81),
+    (1, 0, 1, 80),
+    (0, 1, 80, 1),
+    (0, 0, 80.0, 80),
+    (0, 0, True, 80),
+    (0, 0, 80),
+    None,
+])
+def test_invalid_roi_is_rejected_before_image_slicing(roi):
+    image = numpy.full((80, 80), 25, numpy.uint8)
+    before = image.copy()
+    with pytest.raises(ValueError, match='ROI'):
+        moon.blend(image, lunar_patch(), roi)
+    numpy.testing.assert_array_equal(image, before)

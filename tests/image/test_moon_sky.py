@@ -189,19 +189,21 @@ def test_actual_first_image_star_solve_and_restart_reuse():
     assert MoonSkyGuide(copy.deepcopy(cfg)).is_aligned(ref)
 
 
-@pytest.mark.parametrize('kind', ['recorded', 'unrecorded', 'stale'])
-def test_only_explicit_current_alignment_is_reused(monkeypatch, kind):
+@pytest.mark.parametrize('kind', ['recorded', 'unrecorded', 'stale', 'untouched', 'stale-automatic'])
+def test_automatic_solve_never_replaces_user_settings(monkeypatch, kind):
     cfg = config()
     if kind == 'unrecorded':
         cfg['VIRTUALSKY']['OFFSET_X'] = 15
-    else:
+    elif kind != 'untouched':
         manual(cfg)
-    if kind == 'stale':
+    if kind.startswith('stale'):
         cfg['IMAGE_FLIP_H'] = True
+    if kind == 'stale-automatic':
+        cfg['VIRTUALSKY']['ALIGNMENT']['source'] = 'automatic'
     solve = mock.Mock(return_value=solved())
     monkeypatch.setattr(moon_sky.IndiAllSkyLensSolver, 'solve', solve)
     MoonSkyGuide(cfg).align_first_image(numpy.zeros((240, 320), numpy.uint8), reference(), 40.1, -75.4, mock.Mock())
-    assert solve.call_count == (0 if kind == 'recorded' else 1)
+    assert solve.call_count == (1 if kind in ('untouched', 'stale-automatic') else 0)
 
 
 @pytest.mark.parametrize('date_obs', ['2026-10-24T10:00:00Z', '2026-10-24T10:00:00', '2026-10-24T20:00:00+10:00', None])

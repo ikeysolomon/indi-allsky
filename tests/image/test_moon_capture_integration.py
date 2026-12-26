@@ -117,6 +117,10 @@ def runtime(monkeypatch, tmp_path):
                                   shared.gain, shared.binning, shared.night)
         clients.append(client)
         client.gain, client.binning, client.camera_id = 75, 1, 7
+        # The lightweight PyIndi test double does not provide these transport
+        # accessors, but serverDisconnected logs them before marking state.
+        client.getHost = lambda: 'localhost'
+        client.getPort = lambda: 7624
         client.ccd_device = SimpleNamespace(getDeviceName=lambda: 'test-camera')
         client._indi_allsky_camera_name = 'test-camera'
         client.disableCcdCooler = mock.Mock()
@@ -232,6 +236,31 @@ def test_one_operation_owns_short_long_request_and_completion(runtime):
         Path(short['filename']).unlink()
 
 
+
+def test_config_change_during_bracket_cancels_pair_and_preserves_long_frame(runtime, caplog):
+    client = runtime.client
+    runtime.worker.shoot(0.1, 75, 1, sync=False)
+    operation = client._moon_capture
+    client.newBLOB(blob(0.1))
+    long_frame = operation.long_frame
+    assert operation.status == 'received'
+
+    changed = dict(client.config)
+    changed['MOON_COMPOSITE'] = dict(client.config['MOON_COMPOSITE'], EXPOSURE=0.002)
+    client.updateConfig(changed)
+
+    assert operation.status == 'cancelled'
+    assert operation.short_frame is None
+    assert 'settings changed' in caplog.text
+    preserved = runtime.image_q.get(timeout=2)
+    try:
+        assert preserved['filename'] == long_frame['filename']
+        assert Path(preserved['filename']).exists()
+    finally:
+        Path(preserved['filename']).unlink()
+
+
+
 def test_delayed_long_blob_cannot_become_the_short_exposure(runtime, caplog):
     client = runtime.client
     runtime.worker.shoot(0.1, 75, 1, sync=False)
@@ -333,11 +362,23 @@ def test_stale_same_exposure_timestamp_cannot_enter_a_new_bracket(runtime, caplo
     stale = datetime.fromtimestamp(client.exposureStartTime - 60, tz=timezone.utc).isoformat()
     if invalid_timestamp:
         stale = 'not-a-timestamp'
+    else:
+        client._moon_last_frame = (client.exposureStartTime - 30, 0.1)
     client.newBLOB(blob(0.1, headers={'DATE-OBS': stale}))
     assert client._moon_capture.status == 'waiting'
     assert client._moon_capture.long_frame is None
     assert not list(runtime.directory.glob('*.fit'))
     assert 'DATE-OBS' in caplog.text
+
+
+def test_camera_clock_behind_host_does_not_reject_first_bracket(runtime):
+    client = runtime.client
+    runtime.worker.shoot(0.1, 75, 1, sync=False)
+    behind = datetime.fromtimestamp(client.exposureStartTime - 3600, tz=timezone.utc).isoformat()
+    client.newBLOB(blob(0.1, headers={'DATE-OBS': behind}))
+    assert client._moon_capture.status == 'received'
+    Path(client._moon_capture.long_frame['filename']).unlink()
+    client._moon_capture.long_frame = None
 
 
 @pytest.mark.parametrize('has_timestamp', [False, True])
@@ -1654,3 +1695,88 @@ def test_clipped_short_frame_keeps_original_and_actionable_log(runtime, monkeypa
         i_ref.hdulist.close()
         Path(job['filename']).unlink()
         Path(job['moon_composite']['filename']).unlink()
+
+
+
+def test_failed_short_exposure_submission_marks_bracket_failed(runtime, monkeypatch):
+    client = runtime.client
+    runtime.worker.shoot(0.1, 75, 1, sync=False)
+    client.newBLOB(blob(0.1))
+
+    def fail_short(*_args, **_kwargs):
+        raise runtime.camera.CameraException('simulated short exposure failure')
+
+    monkeypatch.setattr(client, 'setCcdExposure', fail_short)
+    assert not client.continueMoonComposite()
+    assert client._moon_capture.status == 'failed'
+    assert 'short Moon exposure' in client.moonCompositeFailure()
+    assert 'simulated short exposure failure' in client.moonCompositeFailure()
+
+
+def test_failed_long_exposure_submission_marks_bracket_failed(runtime, monkeypatch):
+    client = runtime.client
+
+    def fail_long(*_args, **_kwargs):
+        raise runtime.camera.CameraException('simulated long exposure failure')
+
+    monkeypatch.setattr(client, 'setCcdExposure', fail_long)
+    runtime.worker.shoot(0.1, 75, 1, sync=False)
+    assert client._moon_capture.status == 'failed'
+    assert 'long Moon exposure' in client.moonCompositeFailure()
+    assert 'simulated long exposure failure' in client.moonCompositeFailure()
+
+
+@pytest.mark.parametrize('phase', ['long-received', 'short-waiting'])
+def test_camera_disconnect_cleans_pending_bracket_and_preserves_long_frame(runtime, phase):
+    client = runtime.client
+    runtime.worker.shoot(0.1, 75, 1, sync=False)
+    client.newBLOB(blob(0.1))
+    operation = client._moon_capture
+    long_filename = Path(operation.long_frame['filename'])
+    if phase == 'short-waiting':
+        assert client.continueMoonComposite()
+
+    client.serverDisconnected(0)
+    runtime.worker._clearMoonCompositeOnCameraLoss()
+
+    assert operation.status == 'cancelled'
+    assert operation.long_frame is None
+    assert operation.short_frame is None
+    preserved = runtime.image_q.get(timeout=2)
+    try:
+        assert preserved['filename'] == str(long_filename)
+        assert 'moon_composite' not in preserved
+        assert long_filename.exists()
+        client.newBLOB(blob(0.001))
+        assert not list(runtime.directory.glob('*.fit')) or list(runtime.directory.glob('*.fit')) == [long_filename]
+    finally:
+        Path(preserved['filename']).unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize('inactive', ['disabled', 'not-moonmode', 'focus'])
+def test_inactive_moon_composite_cancels_pair_before_short_exposure(runtime, inactive):
+    client = runtime.client
+    runtime.worker.shoot(0.1, 75, 1, sync=False)
+    client.newBLOB(blob(0.1))
+    operation = client._moon_capture
+    long_filename = Path(operation.long_frame['filename'])
+
+    if inactive == 'disabled':
+        runtime.worker.config['MOON_COMPOSITE']['ENABLE'] = False
+    elif inactive == 'not-moonmode':
+        runtime.worker.moonmode = False
+    else:
+        runtime.worker.focus_mode = True
+
+    assert not runtime.worker._continueMoonComposite()
+    assert operation.status == 'cancelled'
+    assert operation.long_frame is None
+    preserved = runtime.image_q.get(timeout=2)
+    try:
+        assert preserved['filename'] == str(long_filename)
+        assert 'moon_composite' not in preserved
+        assert long_filename.exists()
+        with pytest.raises(queue.Empty):
+            runtime.image_q.get(timeout=0.05)
+    finally:
+        Path(preserved['filename']).unlink(missing_ok=True)

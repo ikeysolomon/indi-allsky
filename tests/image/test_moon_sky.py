@@ -480,7 +480,12 @@ def test_predicted_moon_radius_encloses_dense_limb_across_fisheye(
         altitude_rad, azimuth, angular_radius, params, 3600, 3600,
         lens_altitude=values['LENS_ALTITUDE'], pointing_azimuth=values['POINTING_AZIMUTH'],
     )
-    reference_radius = numpy.linalg.norm(limb - [centre_x, centre_y], axis=1).max()
+    limb_radii = numpy.linalg.norm(limb - [centre_x, centre_y], axis=1)
+    reference_radius = limb_radii.max()
+    if altitude == 15.0:
+        # Near the fisheye rim the projected lunar outline is measurably
+        # elliptical; do not accidentally regress to a circular pixel radius.
+        assert limb_radii.max() > limb_radii.min() * 1.2
     assert guide.expected_radius == pytest.approx(reference_radius, abs=0.03)
     assert guide.expected_radius >= reference_radius - 0.03
 

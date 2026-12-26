@@ -1176,6 +1176,36 @@ def test_native_lunar_detail_survives_real_shadow_cutoff_and_8bit_quantization(
         long_file.unlink()
 
 
+def test_capture_preserves_short_lunar_detail_against_bright_sky(runtime, monkeypatch, caplog):
+    import cv2
+
+    caplog.set_level('INFO', logger='indi_allsky')
+    short = numpy.full((120, 120), 3 * 256, numpy.uint16)
+    cv2.circle(short, (60, 60), 12, 220 * 256, -1)
+    cv2.circle(short, (57, 60), 4, 30 * 256, -1)
+    long = numpy.full_like(short, 243 * 256)
+    cv2.circle(long, (60, 60), 22, 65500, -1)
+    run_capture(runtime, monkeypatch, frame_data={'short': short, 'long': long})
+    job = runtime.image_q.get(timeout=2)
+    with fits.conf.set_temp('use_memmap', False):
+        i_ref = ingest_long(runtime, job)
+    processor = runtime.processor
+    try:
+        processor.max_bit_depth = 16
+        processor.image = processor._debayer(i_ref)
+        processor.convert_16bit_to_8bit()
+        before = processor.image.copy()
+        processor.composite_moon(job['moon_composite'], i_ref)
+        assert int(processor.image[60, 66]) >= int(processor.image[60, 57]) + 40
+        assert processor.image[60, 42] == 243
+        numpy.testing.assert_array_equal(processor.image[:20], before[:20])
+        assert 'applied=True' in caplog.text
+    finally:
+        i_ref.hdulist.close()
+        Path(job['filename']).unlink(missing_ok=True)
+        Path(job['moon_composite']['filename']).unlink(missing_ok=True)
+
+
 @pytest.mark.parametrize('motion,applied', [((3, 2), True), ((20, 0), False)])
 def test_long_footprint_precedes_short_detection_and_registers_motion(runtime, monkeypatch, caplog, motion, applied):
     import cv2

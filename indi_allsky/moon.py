@@ -459,13 +459,14 @@ def _moon_display(patch, display_patch, detail_patch, target, mask, selected, fo
     if white <= 0:
         raise ValueError('Short Moon has no usable contrast above its background')
     background = _sky_background(target, ring)
-    background_peak = background.max(axis=2) if background.ndim == 3 else background
-    if numpy.median(background_peak[selected]) >= 245:
-        raise ValueError('Sky around the Moon is too bright to display lunar contrast reliably')
     normalized = numpy.clip(source / white, 0, 1)
     display_white = 250 if lost_detail else float(numpy.percentile(display_peak[selected], 99))
+    lunar_black = background
+    if lost_detail:
+        # Preserve native lunar contrast even when the fitted sky is nearly white.
+        lunar_black = numpy.minimum(background, display_white - 64)
     logger.info('Moon display matched to spatial sky background; lunar radius=%.2fpx, native detail=%s', radius, lost_detail)
-    return numpy.clip(background + normalized * (display_white - background), 0, 255), background
+    return numpy.clip(lunar_black + normalized * (display_white - lunar_black), 0, 255), background
 
 
 def blend(image, patch, roi, display_patch=None, expected=None, expected_radius=None, replacement_mask=None, detail_patch=None, preserve_transfer=False, clipping_mask=None):

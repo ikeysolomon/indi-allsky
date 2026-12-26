@@ -1695,3 +1695,59 @@ def test_failed_long_exposure_submission_marks_bracket_failed(runtime, monkeypat
     assert client._moon_capture.status == 'failed'
     assert 'long Moon exposure' in client.moonCompositeFailure()
     assert 'simulated long exposure failure' in client.moonCompositeFailure()
+
+
+@pytest.mark.parametrize('phase', ['long-received', 'short-waiting'])
+def test_camera_disconnect_cleans_pending_bracket_and_preserves_long_frame(runtime, phase):
+    client = runtime.client
+    runtime.worker.shoot(0.1, 75, 1, sync=False)
+    client.newBLOB(blob(0.1))
+    operation = client._moon_capture
+    long_filename = Path(operation.long_frame['filename'])
+    if phase == 'short-waiting':
+        assert client.continueMoonComposite()
+
+    client.serverDisconnected(0)
+    runtime.worker._clearMoonCompositeOnCameraLoss()
+
+    assert operation.status == 'cancelled'
+    assert operation.long_frame is None
+    assert operation.short_frame is None
+    preserved = runtime.image_q.get(timeout=2)
+    try:
+        assert preserved['filename'] == str(long_filename)
+        assert 'moon_composite' not in preserved
+        assert long_filename.exists()
+        client.newBLOB(blob(0.001))
+        assert not list(runtime.directory.glob('*.fit')) or list(runtime.directory.glob('*.fit')) == [long_filename]
+    finally:
+        Path(preserved['filename']).unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize('inactive', ['disabled', 'not-moonmode', 'focus'])
+def test_inactive_moon_composite_cancels_pair_before_short_exposure(runtime, inactive):
+    client = runtime.client
+    runtime.worker.shoot(0.1, 75, 1, sync=False)
+    client.newBLOB(blob(0.1))
+    operation = client._moon_capture
+    long_filename = Path(operation.long_frame['filename'])
+
+    if inactive == 'disabled':
+        runtime.worker.config['MOON_COMPOSITE']['ENABLE'] = False
+    elif inactive == 'not-moonmode':
+        runtime.worker.moonmode = False
+    else:
+        runtime.worker.focus_mode = True
+
+    assert not runtime.worker._continueMoonComposite()
+    assert operation.status == 'cancelled'
+    assert operation.long_frame is None
+    preserved = runtime.image_q.get(timeout=2)
+    try:
+        assert preserved['filename'] == str(long_filename)
+        assert 'moon_composite' not in preserved
+        assert long_filename.exists()
+        with pytest.raises(queue.Empty):
+            runtime.image_q.get(timeout=0.05)
+    finally:
+        Path(preserved['filename']).unlink(missing_ok=True)

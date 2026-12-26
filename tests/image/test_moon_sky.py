@@ -466,14 +466,13 @@ def test_predicted_moon_radius_encloses_dense_limb_across_fisheye(
     guide.search_region(
         {'exposure': 0.001, 'exp_time': ref.exp_date.timestamp()}, ref, {}, 40.1, -75.4, 0,
     )
+    from indi_allsky.lens_solver.projection import projectToPixels
     values = moon_sky.alignment_values(cfg)
     params = [values[key] for key in (
         'AZIMUTH_ANGLE', 'LATITUDE_OFFSET', 'LONGITUDE_OFFSET',
         'IMAGE_CIRCLE_DIAMETER', 'OFFSET_X', 'OFFSET_Y', 'RADIAL_DISTORTION',
     )]
-    centre_x, centre_y = __import__(
-        'indi_allsky.lens_solver.projection', fromlist=['projectToPixels']
-    ).projectToPixels(
+    centre_x, centre_y = projectToPixels(
         altitude_rad, azimuth, params, 3600, 3600,
         lens_altitude=values['LENS_ALTITUDE'], pointing_azimuth=values['POINTING_AZIMUTH'],
     )
@@ -572,14 +571,20 @@ def test_tilted_lens_geometry_projects_lunar_centre_and_limb(monkeypatch):
     assert guide.expected_radius == pytest.approx(reference_radius, abs=0.03)
 
 
-def test_moon_radius_is_transformed_back_to_sensor_coordinates(monkeypatch):
-    cfg, ref = config(), reference((1800, 1800))
+@pytest.mark.parametrize('current_binning', [1, 2])
+def test_moon_radius_is_transformed_back_to_sensor_coordinates(monkeypatch, current_binning):
+    cfg = config()
     cfg.update(
         IMAGE_ROTATE_ANGLE=19, IMAGE_FLIP_H=True, IMAGE_SCALE=73,
         IMAGE_BORDER={'TOP': 8, 'LEFT': 12, 'RIGHT': 4, 'BOTTOM': 6},
     )
     cfg['VIRTUALSKY']['IMAGE_CIRCLE_DIAMETER'] = 1500
     manual(cfg)
+    matrix, (height, width) = image_geometry(cfg, (1800, 1800), 1)
+    cfg['VIRTUALSKY']['ALIGNMENT'].update(
+        sensor_shape=[1800, 1800], binning=1, image_size=[width, height],
+    )
+    ref = reference((1800 // current_binning, 1800 // current_binning), binning=current_binning)
     altitude, azimuth = math.radians(48), math.radians(22)
     angular_radius = math.radians(1800 / 3600 / 2)
     monkeypatch.setattr(
@@ -590,7 +595,6 @@ def test_moon_radius_is_transformed_back_to_sensor_coordinates(monkeypatch):
     guide.search_region(
         {'exposure': 0.001, 'exp_time': ref.exp_date.timestamp()}, ref, {}, 40.1, -75.4, 0,
     )
-    matrix, (height, width) = image_geometry(cfg, (1800, 1800), 1)
     values = moon_sky.alignment_values(cfg)
     params = [values[key] for key in (
         'AZIMUTH_ANGLE', 'LATITUDE_OFFSET', 'LONGITUDE_OFFSET',
@@ -604,6 +608,9 @@ def test_moon_radius_is_transformed_back_to_sensor_coordinates(monkeypatch):
     inverse = numpy.linalg.inv(matrix)
     centre_sensor = (inverse @ [centre[0], centre[1], 1])[:2]
     limb_sensor = (inverse @ numpy.column_stack([limb, numpy.ones(len(limb))]).T).T[:, :2]
+    scale = 1 / current_binning
+    centre_sensor = (centre_sensor + 0.5) * scale - 0.5
+    limb_sensor = (limb_sensor + 0.5) * scale - 0.5
     reference_radius = numpy.linalg.norm(limb_sensor - centre_sensor, axis=1).max()
     assert guide.expected_radius == pytest.approx(reference_radius, abs=0.04)
     assert guide.expected_position == pytest.approx(centre_sensor, abs=0.02)

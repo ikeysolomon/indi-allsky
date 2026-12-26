@@ -358,7 +358,7 @@ aligned neighbouring tiles needed for its contrast mapping. The same CLAHE
 algorithm, clip limit, global tile positions and reflected edge padding are
 replayed for that neighbourhood before conversion to display pixels. Only the
 combined lunar/long-footprint mask is blended back; pixels outside its feathered
-boundary and ordinary sky measurements are unchanged.
+composite footprint and ordinary sky measurements are unchanged.
 Missing per-frame CLAHE context causes an explicit safe skip, not an unmatched
 replacement. Ordinary 8-bit contrast enhancement still runs after blending.
 

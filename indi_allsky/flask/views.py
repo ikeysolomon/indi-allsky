@@ -1201,6 +1201,8 @@ class ImageLoopCanvasView(TemplateView):
 
 def virtualsky_frame_alignment(view, entry):
     """Expose only the geometry and observer information for this photograph."""
+    from ..lens_solver.request import parseSolverRequestValues
+
     model = entry.data.get('star_alignment')
     if not isinstance(model, dict) or model.get('image_size') != [entry.width, entry.height]:
         return None

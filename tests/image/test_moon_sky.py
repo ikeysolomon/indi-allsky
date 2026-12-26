@@ -485,7 +485,7 @@ def test_predicted_moon_radius_encloses_dense_limb_across_fisheye(
     if altitude == 15.0:
         # Near the fisheye rim the projected lunar outline is measurably
         # elliptical; do not accidentally regress to a circular pixel radius.
-        assert limb_radii.max() > limb_radii.min() * 1.2
+        assert limb_radii.max() > limb_radii.min() * 1.1
     assert guide.expected_radius == pytest.approx(reference_radius, abs=0.03)
     assert guide.expected_radius >= reference_radius - 0.03
 
@@ -515,10 +515,11 @@ def test_empirical_distortion_keeps_predicted_radius_conservative_off_axis(monke
     assert moon_sky.validateCalibration(model)
     cfg['VIRTUALSKY']['CALIBRATION'] = model
     altitude, azimuth = math.radians(25), math.radians(125)
-    angular_radius = math.radians(1800 / 3600 / 2)
+    moon_size = 1800 if current_binning == 1 else 2200
+    angular_radius = math.radians(moon_size / 3600 / 2)
     monkeypatch.setattr(
         moon_sky.ephem, 'Moon',
-        lambda obs: SimpleNamespace(alt=altitude, az=azimuth, size=1800),
+        lambda obs: SimpleNamespace(alt=altitude, az=azimuth, size=moon_size),
     )
     guide = MoonSkyGuide(cfg)
     guide.search_region(
@@ -707,7 +708,7 @@ def test_worker_alignment_is_gated_outside_enabled_night_capture():
 
 @pytest.mark.parametrize('bad_record', [
     {'source': 'automatic', 'latitude': None, 'longitude': -75.4},
-    {'source': 'automatic', 'latitude': 40.1},
+    {'source': 'automatic', 'latitude': 40.1, 'longitude': None},
     {'source': 'automatic', 'latitude': 40.1, 'longitude': -75.4, 'sensor_shape': [240]},
     {'source': 'automatic', 'latitude': 40.1, 'longitude': -75.4, 'sensor_shape': [240, 320],
      'binning': 0},

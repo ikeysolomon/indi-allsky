@@ -331,8 +331,8 @@ def test_guided_selection_prefers_position_but_rejects_star_sized_sources():
 
 
 @pytest.mark.parametrize('phase', ['full', 'half', 'crescent'])
-@pytest.mark.parametrize('radius, dilation, feather', [(12, 1, 1), (60, 1, 2), (180, 3, 4)])
-def test_scaled_feather_preserves_lunar_detail_terminator_and_distant_sky(monkeypatch, phase, radius, dilation, feather):
+@pytest.mark.parametrize('radius', [12, 60, 180])
+def test_lunar_limb_remains_crisp_without_outward_bloom(phase, radius):
     side = 4 * radius + 32
     center = side // 2
     yy, xx = numpy.ogrid[:side, :side]
@@ -352,18 +352,19 @@ def test_scaled_feather_preserves_lunar_detail_terminator_and_distant_sky(monkey
             image, patch, (0, 0, side, side), expected=(center, center), expected_radius=radius,
         )
     if phase == 'crescent' and radius == 12:
-        # A narrow low-resolution limb must fail safely, not become a filled disk.
         assert not applied
         numpy.testing.assert_array_equal(image, original)
         return
     assert applied
-    assert blur.call_args.args[1] == (2 * feather + 1, 2 * feather + 1)
+    assert blur.call_count == 0
     interior = cv2.erode(lit.astype(numpy.uint8), numpy.ones((9, 9), numpy.uint8)).astype(bool)
     assert interior.any()
     numpy.testing.assert_array_equal(image[interior], patch[interior])
-    reach = dilation + feather + 2
-    outside = cv2.dilate(lit.astype(numpy.uint8), numpy.ones((2 * reach + 1, 2 * reach + 1), numpy.uint8)) == 0
-    numpy.testing.assert_array_equal(image[outside], original[outside])
+    detected = moon._select_region(patch, (center, center), radius)
+    (x, y, right, bottom), silhouette, *_ = detected
+    detected_mask = numpy.zeros_like(lit, dtype=numpy.uint8)
+    detected_mask[y:bottom, x:right] = silhouette
+    numpy.testing.assert_array_equal(image[detected_mask == 0], original[detected_mask == 0])
 
 
 @pytest.mark.parametrize('radius, margin', [(12, 1), (180, 5)])
@@ -429,7 +430,12 @@ def test_buffered_blend_matches_original_arithmetic(monkeypatch, color, separate
         image, patch, [20, 20, 100, 100],
         display_patch=display if separate_display else None,
     )
-    alpha = weights[0][:, :, None] if color else weights[0]
+    gray = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY) if color else patch
+    (x, y, right, bottom), silhouette, *_ = moon._select_region(gray)
+    alpha = numpy.zeros(gray.shape, numpy.float32)
+    alpha[y:bottom, x:right] = silhouette
+    if color:
+        alpha = alpha[:, :, None]
     expected = before.copy()
     pixels = display if separate_display else patch
     expected[20:100, 20:100] = numpy.rint(

@@ -1,14 +1,17 @@
 import pytest
 import ast
 import json
+import logging
+from contextlib import contextmanager
 from datetime import datetime
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from indi_allsky.charts import chart_definitions, chart_value, custom_charts, validate_custom_charts
+from indi_allsky.charts import BUILTIN_CHARTS, chart_definitions, chart_value, custom_charts, validate_custom_charts
 from indi_allsky.charts import chart_configuration, validate_chart_configuration
+from indi_allsky.charts import chart_editor_context, chart_overlay_context, chart_page_context
 from indi_allsky.charts import migrate_chart_configuration, chart_metadata
 from indi_allsky.charts import build_chart_data, capture_chart_metadata, render_saved_charts
 
@@ -30,15 +33,17 @@ def production_chart_handler(config, readings, args, camera=None, latest_image=N
     query.camera_setup = MagicMock()
     image = SimpleNamespace(query=query, **{name: column(name) for name in (
         'createDate', 'sqm', 'stars', 'temp', 'gain', 'exposure', 'detections', 'data', 'camera')})
+    chart_logger = MagicMock()
     namespace = {'request': SimpleNamespace(args=args), 'datetime': datetime, 'timedelta': timedelta,
                  'IndiAllSkyDbImageTable': image, 'IndiAllSkyDbCameraTable': SimpleNamespace(id=column('camera_id')),
                  'and_': and_, 'func': func, 'build_chart_data': build_chart_data, 'chart_definitions': chart_definitions,
-                 'app': SimpleNamespace(logger=MagicMock())}
+                 'app': SimpleNamespace(logger=chart_logger)}
     exec(compile(ast.Module(body=methods, type_ignores=[]), 'production-chart-handler', 'exec'), namespace)
     handler = SimpleNamespace(indi_allsky_config=config, camera=camera or SimpleNamespace(local=True, data={'sensor_user_0': 'Sky temperature'}),
                               chart_history_seconds=900, camera_now=datetime(2026, 10, 4, 20, 45), cameraSetup=query.camera_setup,
                               _load_detection_mask=lambda binmode: detection_mask)
     handler.getChartData = lambda *values: namespace['getChartData'](handler, *values)
+    query.test_logger = chart_logger
     return namespace['get_objects'](handler), query
 
 
@@ -123,6 +128,73 @@ def test_production_config_load_and_save_migrate_legacy_charts():
     assert saved == configuration._config['CHARTS']
     assert not any(key.startswith('CUSTOM_SLOT_') for key in saved)
     assert len(migrate_chart_configuration({})['CUSTOM']) == 9
+
+
+def test_legacy_migration_replaces_only_unusable_slot_values(caplog, monkeypatch):
+    import indi_allsky.charts as charts_module
+
+    monkeypatch.setattr(charts_module, '_reported_legacy_problems', set())
+    legacy = {'CUSTOM_SLOT_1': 'sensor_user_25', 'CUSTOM_SLOT_1_MIN': -20,
+              'CUSTOM_SLOT_2': 'removed_sensor', 'CUSTOM_SLOT_3_MIN': 'cold',
+              'CUSTOM_SLOT_4_MIN': '-5', 'CUSTOM_SLOT_5_MIN': float('nan'), 'CUSTOM_SLOT_6_MIN': True,
+              'VISIBLE_IDS': ['custom_2', 'stars'], 'SAVED_IMAGE_IDS': ['custom_3']}
+    with caplog.at_level(logging.WARNING, logger='indi_allsky'):
+        migrated = migrate_chart_configuration({'CHARTS': legacy})
+    assert [(definition['source'], definition['min']) for definition in migrated['CUSTOM']] == [
+        ('sensor_user_25', -20.0), ('sensor_user_11', 0.0), ('sensor_user_12', 0.0), ('sensor_user_13', -5.0),
+        ('sensor_user_14', 0.0), ('sensor_user_15', 0.0), ('sensor_user_16', 0.0), ('sensor_user_17', 0.0),
+        ('sensor_user_18', 0.0)]
+    warnings = {record.getMessage() for record in caplog.records if 'Legacy chart slot' in record.getMessage()}
+    assert len(warnings) == 4
+    assert validate_chart_configuration(migrated)['VISIBLE_IDS'] == ['custom_2', 'stars']
+    assert validate_chart_configuration(migrated)['SAVED_IMAGE_IDS'] == ['custom_3']
+    assert migrate_chart_configuration({'CHARTS': migrated}) == migrated
+
+
+def test_unsaved_bad_legacy_slot_warns_once_across_config_reloads_until_saved(caplog, monkeypatch):
+    import indi_allsky.charts as charts_module
+
+    monkeypatch.setattr(charts_module, '_reported_legacy_problems', set())
+    tree = ast.parse((ROOT / 'indi_allsky/config.py').read_text(encoding='utf-8'))
+    owner = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == 'IndiAllSkyConfig')
+    methods = [node for node in owner.body if isinstance(node, ast.FunctionDef) and node.name in ('__init__', 'save')]
+    namespace = {'__name__': 'indi_allsky.config', 'Path': Path, 'IndiAllSkyDbUserTable': MagicMock()}
+    exec(compile(ast.Module(body=methods, type_ignores=[]), 'production-chart-reload', 'exec'), namespace)
+    stored = [{'CHARTS': {'CUSTOM_SLOT_2': 'removed_sensor', 'CUSTOM_SLOT_3_MIN': 'cold'}}]
+
+    def load():
+        # Mirrors BaseView, which builds a fresh configuration object for every web request.
+        entry = SimpleNamespace(id=len(stored), level=1, createDate=datetime.now(), data=stored[-1])
+        configuration = SimpleNamespace(base_config={}, _getConfigEntry=lambda: entry)
+        configuration._decrypt_passwords = lambda: configuration._config
+        namespace['__init__'](configuration)
+        return configuration
+
+    def legacy_warnings():
+        return [record.getMessage() for record in caplog.records if 'Legacy chart slot' in record.getMessage()]
+
+    with caplog.at_level(logging.WARNING, logger='indi_allsky'):
+        configurations = [load() for request_index in range(5)]
+    assert len(legacy_warnings()) == 2
+    assert all('save the configuration' in message for message in legacy_warnings())
+    assert all(configuration._config['CHARTS'] == configurations[0]._config['CHARTS']
+               for configuration in configurations)
+
+    configuration = configurations[-1]
+    configuration.config = configuration._config
+    configuration._validateConfig = lambda: None
+    configuration._encryptPasswords = lambda: (configuration.config, False)
+    configuration._setConfigEntry = lambda config, *args: (
+        stored.append(json.loads(json.dumps(config))) or SimpleNamespace(id=len(stored)))
+    namespace['save'](configuration, 'admin', 'Store chart migration')
+    caplog.clear()
+    monkeypatch.setattr(charts_module, '_reported_legacy_problems', set())
+    with caplog.at_level(logging.WARNING, logger='indi_allsky'):
+        reloaded = load()
+    assert legacy_warnings() == []
+    assert not any(key.startswith('CUSTOM_SLOT_') for key in stored[-1]['CHARTS'])
+    assert [(definition['source'], definition['min']) for definition in reloaded._config['CHARTS']['CUSTOM'][1:3]] == [
+        ('sensor_user_11', 0.0), ('sensor_user_12', 0.0)]
 
 
 def test_custom_chart_count_is_not_fixed_to_ten():
@@ -532,7 +604,7 @@ def saved_chart_worker():
                  '__package__': 'indi_allsky', 'capture_chart_metadata': capture_chart_metadata,
                  'constants': constants, 'logger': MagicMock(),
                  'chart_configuration': chart_configuration, 'render_saved_charts': renderer,
-                 'cv2': cv2, 'tempfile': tempfile, 'shutil': shutil, 'Path': Path, 'Image': Image}
+                 'cv2': cv2, 'tempfile': tempfile, 'shutil': shutil, 'os': __import__('os'), 'Path': Path, 'Image': Image}
     tree = ast.parse((ROOT / 'indi_allsky/image.py').read_text(encoding='utf-8'))
     owner = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == 'ImageWorker')
     methods = [node for node in owner.body if isinstance(node, ast.FunctionDef)
@@ -588,9 +660,33 @@ def test_capture_skips_chart_queries_and_rendering_when_not_requested(saved_char
     worker = saved_chart_worker
     worker.config = configuration
     worker.image_table.query = MagicMock()
+    image = worker.image_processor.image
     worker.apply_saved_charts()
+    assert worker.image_processor.image is image
     worker.image_table.query.with_entities.assert_not_called()
     worker.renderer.assert_not_called()
+
+
+def test_capture_without_saved_charts_never_loads_matplotlib_or_queries_history():
+    import subprocess
+    import sys
+    import os
+
+    script = '\n'.join([
+        'import sys',
+        'from unittest.mock import MagicMock',
+        'from indi_allsky.charts import render_capture_charts',
+        'processor = MagicMock()',
+        'model = MagicMock()',
+        "for config in ({}, {'CHARTS': {'OVERLAY_IDS': ['temp'], 'SAVED_IMAGE_IDS': []}}):",
+        '    assert render_capture_charts(processor, config, None, {}, [], [], model) is processor.image',
+        'model.query.with_entities.assert_not_called()',
+        "print(sorted(name for name in sys.modules if name.split('.')[0] == 'matplotlib'))",
+    ])
+    result = subprocess.run([sys.executable, '-c', script], cwd=ROOT, capture_output=True, text=True, timeout=120,
+                            env={**os.environ, 'PYTHONPATH': str(ROOT)})
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == '[]'
 
 
 def test_capture_saved_charts_query_only_camera_history_and_include_current_frame(saved_chart_worker):
@@ -619,8 +715,8 @@ def test_capture_saved_charts_query_only_camera_history_and_include_current_fram
     assert readings[-1].data['sensor_temp_0'] == 50
     assert readings[-1].data['cloudiness_index'] == 57.5
     assert readings[-1].data['sensor_user_109'] == 109
-    assert numpy.any(worker.image_processor.image != 120)
     worker.logger.exception.assert_not_called()
+    assert numpy.any(worker.image_processor.image != 120)
 
 
 @pytest.mark.parametrize('history', [900, 3600])
@@ -694,8 +790,23 @@ def test_capture_keeps_saving_when_optional_raster_renderer_is_unavailable(saved
     worker.config = {'CHARTS': {'CUSTOM': [], 'SAVED_IMAGE_IDS': ['temp']}}
     worker.renderer.side_effect = ImportError('matplotlib is not installed')
     worker.apply_saved_charts()
+    worker.apply_saved_charts()
     worker.logger.exception.assert_called_once()
+    assert worker.renderer.call_count == 2
     assert numpy.all(worker.image_processor.image == 120)
+
+
+def test_capture_logs_a_new_failure_after_rendering_recovers(saved_chart_worker):
+    worker = saved_chart_worker
+    worker.config = {'CHARTS': {'CUSTOM': [], 'SAVED_IMAGE_IDS': ['temp']}}
+    worker.renderer.side_effect = [
+        RuntimeError('render failed'), worker.image_processor.image,
+        RuntimeError('render failed again'), RuntimeError('still failing'),
+    ]
+    for _ in range(4):
+        worker.apply_saved_charts()
+    assert worker.renderer.call_count == 4
+    assert worker.logger.exception.call_count == 2
 
 
 @pytest.mark.parametrize('file_type', ['png', 'jpg'])
@@ -826,6 +937,19 @@ def test_chart_and_image_visibility_are_independent():
     assert settings['VISIBLE_IDS'] == []
     assert settings['OVERLAY_IDS'] == ['stars', 'temp']
     assert settings['SAVED_IMAGE_IDS'] == ['gain', 'temp']
+
+
+@pytest.mark.parametrize('browser_overlays', [True, False])
+def test_overlay_context_uses_remote_definitions_and_disables_only_browser_overlays(browser_overlays):
+    config = {'CHARTS': {'CUSTOM': [{'id': 'local', 'source': 'sensor_user_5'}],
+                         'OVERLAY_IDS': ['local', 'temp'], 'SAVED_IMAGE_IDS': ['local']}}
+    remote = {'chart_definitions': [{'id': 'remote', 'source': 'sensor_user_5', 'label': '', 'min': None}],
+              'sensor_user_5': 'Sky temperature'}
+    overlays = chart_overlay_context(config, remote, is_local=False, browser_overlays=browser_overlays)
+    assert overlays['OVERLAY_IDS'] == (['remote', 'temp'] if browser_overlays else [])
+    assert overlays['SAVED_IMAGE_IDS'] == ['remote']
+    assert overlays['definitions'][-1] == {'id': 'remote', 'source': 'sensor_user_5', 'label': 'Sky temperature', 'min': None}
+    assert config['CHARTS']['OVERLAY_IDS'] == ['local', 'temp']
 
 
 def test_y_axis_defaults_preserve_suggested_legacy_scaling():
@@ -959,22 +1083,38 @@ def test_production_endpoint_uses_selected_remote_camera_metadata():
 
 @pytest.mark.parametrize('mode', ['L', 'RGB'])
 @pytest.mark.parametrize('use_mask', [False, True])
-def test_production_histogram_calculates_real_image_channels_and_roi(tmp_path, mode, use_mask):
+def test_production_histogram_calculates_real_image_channels_and_roi(mode, use_mask):
+    import tempfile
+    import cv2
     import numpy
     from PIL import Image
 
-    path = tmp_path / 'histogram.png'
-    Image.new(mode, (8, 8), 37 if mode == 'L' else (11, 22, 33)).save(path)
+    # Keep the source image outside pytest's managed temporary tree. The
+    # production handler reads it after building its independent query mocks.
+    with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as temp_image:
+        path = Path(temp_image.name)
+    if mode == 'L':
+        # Match the OpenCV PNG writer used by production image capture.
+        image = numpy.full((8, 8), 37, dtype=numpy.uint8)
+    else:
+        # OpenCV writes colour images in BGR order and reads them back in BGR.
+        image = numpy.full((8, 8, 3), (33, 22, 11), dtype=numpy.uint8)
+    assert cv2.imwrite(str(path), image)
+    assert path.is_file()
     latest = SimpleNamespace(binmode=2, getFilesystemPath=lambda: path)
     mask = numpy.zeros((8, 8), dtype=numpy.uint8) if use_mask else None
     if use_mask:
         mask[0:2, 0:3] = 255
     config = {'SQM_ROI': [0, 0, 8, 8]}
-    reading = SimpleNamespace(createDate=datetime(2026, 10, 4, 20, 30), temp=10, stars_rolling=20,
+    # Keep a real chart sample inside the helper's 15-minute history window.
+    reading = SimpleNamespace(createDate=datetime(2026, 10, 4, 20, 44), temp=10, stars_rolling=20,
                               jsqm=100, exposure=15, gain=50, detections=0, data={})
-    response, query = production_chart_handler(config, [reading], {'camera_id': '4', 'series': ''},
+    response, query = production_chart_handler(config, [reading], {'camera_id': '4', 'series': 'temp'},
                                                latest_image=latest, detection_mask=mask)
     assert response['message'] == ''
+    assert not query.test_logger.error.call_args_list, (
+        'Histogram generation returned early: {0}'.format(query.test_logger.error.call_args_list)
+    )
     histogram = response['chart_data']['histogram']
     expected_count = 6 if use_mask else 16
     channels = {'gray': 37} if mode == 'L' else {'red': 11, 'green': 22, 'blue': 33}
@@ -986,6 +1126,7 @@ def test_production_histogram_calculates_real_image_channels_and_roi(tmp_path, m
         assert histogram[channel] == []
     assert len(query.filter.call_args_list) == 2
     assert all(call.args[0].compile().params['camera_id_1'] == 4 for call in query.filter.call_args_list)
+    path.unlink()
 
 
 def test_overlay_request_skips_real_image_histogram_work(tmp_path):
@@ -1135,9 +1276,8 @@ def production_chart_settings_view(application, configuration, save):
 
 def create_chart_preview(login_disabled=True, save_error=None, csrf_enabled=False):
     from flask import Blueprint, Flask, jsonify, render_template, render_template_string, request, send_file
-    from jinja2 import ChoiceLoader, DictLoader
+    from jinja2 import DictLoader
     from wtforms import Form, SelectField
-    from indi_allsky.charts import BUILTIN_CHARTS, MAX_CUSTOM_CHARTS
 
     templates = ROOT / 'indi_allsky/flask/templates'
     static = ROOT / 'indi_allsky/flask/static'
@@ -1153,7 +1293,16 @@ def create_chart_preview(login_disabled=True, save_error=None, csrf_enabled=Fals
         <style>body{padding:16px}main{max-width:1200px;margin:auto}nav{display:flex;gap:20px;margin-bottom:20px}</style>
         {% block head %}{% endblock %}</head><body><main><nav><a href="/settings">Settings</a><a href="/charts">Charts</a>
         <a href="/latest">Latest image</a><a href="/canvas">Latest canvas</a></nav>{% block content %}{% endblock %}</main></body></html>'''
-    application.jinja_loader = ChoiceLoader([DictLoader({'base.html': base}), application.jinja_loader])
+    application.jinja_loader = DictLoader({
+        'base.html': base,
+        # Render the real production templates so this preview catches template regressions.
+        'charts.html': (ROOT / 'indi_allsky/flask/templates/charts.html').read_text(encoding='utf-8'),
+        'config/charts.html': (ROOT / 'indi_allsky/flask/templates/config/charts.html').read_text(encoding='utf-8'),
+        'index_img.html': (ROOT / 'indi_allsky/flask/templates/index_img.html').read_text(encoding='utf-8'),
+        'index_canvas.html': (ROOT / 'indi_allsky/flask/templates/index_canvas.html').read_text(encoding='utf-8'),
+        'chart_overlay_head.html': (ROOT / 'indi_allsky/flask/templates/chart_overlay_head.html').read_text(encoding='utf-8'),
+        'chart_overlay.html': (ROOT / 'indi_allsky/flask/templates/chart_overlay.html').read_text(encoding='utf-8'),
+    })
     custom = [{'id': 'custom_{0}'.format(index), 'source': 'sensor_user_{0}'.format(index),
                'label': 'Sky temperature' if index == 0 else 'Sensor {0}'.format(index), 'min': None} for index in range(12)]
     configuration = {'CHARTS': chart_configuration({'CHARTS': {'CUSTOM': custom, 'OVERLAY_IDS': ['custom_0', 'stars']}})}
@@ -1170,15 +1319,14 @@ def create_chart_preview(login_disabled=True, save_error=None, csrf_enabled=Fals
         HISTORY_SELECT = SelectField('History', choices=[('900', '15 Minutes'), ('1800', '30 Minutes'), ('3600', '1 Hour'), ('86400', '24 Hours')], default='900')
 
     def context():
-        settings = chart_configuration(configuration)
-        definitions = chart_definitions(configuration)
+        settings, definitions = chart_page_context(configuration)
+        editor = chart_editor_context(configuration, {}, choices)
         return {'website_title': 'Chart preview', 'page_title': 'Charts', 'camera_id': 1, 'timestamp': 0,
                 'refreshInterval': 15000, 'night': 1, 'latest_image_view': 'indi_allsky.js_latest_image_view',
                 'chart_settings': settings, 'chart_definitions': definitions,
-                'chart_overlays': dict(settings, definitions=definitions), 'form_history': HistoryForm(),
-                'form_config': EditorForm(data={'CHARTS__CONFIG': json.dumps(settings)}),
-                'can_manage_charts': True, 'chart_source_choices': choices,
-                'chart_builtin_definitions': BUILTIN_CHARTS, 'chart_maximum': MAX_CUSTOM_CHARTS}
+                'chart_overlays': chart_overlay_context(configuration), 'form_history': HistoryForm(),
+                'form_config': EditorForm(data={'CHARTS__CONFIG': json.dumps(editor.pop('chart_editor_settings'))}),
+                'can_manage_charts': True, **editor}
 
     @blueprint.route('/settings', endpoint='config_view', methods=['GET', 'POST'])
     def settings_page():
@@ -1355,6 +1503,227 @@ def test_editor_preserves_manual_reload_choice_for_chart_edits(saved_enabled, vi
             browser.close()
 
 
+def test_refreshed_chart_uses_updated_definition_for_title_and_tooltip():
+    from urllib.parse import urlsplit
+
+    playwright = pytest.importorskip('playwright.sync_api')
+    application = create_chart_preview()
+    client = application.test_client()
+    with playwright.sync_playwright() as driver:
+        try:
+            browser = driver.chromium.launch(headless=True)
+        except playwright.Error:
+            try:
+                browser = driver.chromium.launch(channel='msedge', headless=True)
+            except playwright.Error:
+                pytest.skip('No Chromium or Edge available for chart refresh checks')
+        try:
+            page = browser.new_page()
+            def serve_preview(route):
+                url = urlsplit(route.request.url)
+                response = client.get(url.path + ('?' + url.query if url.query else ''))
+                route.fulfill(status=response.status_code, headers=dict(response.headers), body=response.data)
+            page.route('**/*', serve_preview)
+            page.goto('http://chart.test/charts', wait_until='networkidle')
+            panel = page.locator('[data-chart-id="custom_0"]')
+            page.wait_for_function("Chart.getChart(document.querySelector('[data-chart-id=custom_0] canvas'))?.data.datasets[0].data.length > 0")
+
+            application.extensions['chart_preview_config']['CHARTS']['CUSTOM'][0]['label'] = 'Updated sky'
+            page.locator('#HISTORY_SELECT').select_option('1800')
+            panel.locator('h2').get_by_text('Updated sky', exact=True).wait_for()
+            tooltip = panel.locator('canvas').evaluate('''canvas => {
+                const chart = Chart.getChart(canvas);
+                const point = chart.getDatasetMeta(0).data[0];
+                chart.tooltip.setActiveElements([{datasetIndex: 0, index: 0}], {x: point.x, y: point.y});
+                chart.update('none');
+                return chart.tooltip.body.flatMap(item => item.lines);
+            }''')
+            assert any(line.startswith('Updated sky:') for line in tooltip)
+        finally:
+            browser.close()
+
+
+def test_editor_and_server_enforce_the_same_image_chart_limit():
+    from urllib.parse import urlsplit
+
+    playwright = pytest.importorskip('playwright.sync_api')
+    application = create_chart_preview()
+    client = application.test_client()
+    with playwright.sync_playwright() as driver:
+        try:
+            browser = driver.chromium.launch(headless=True)
+        except playwright.Error:
+            try:
+                browser = driver.chromium.launch(channel='msedge', headless=True)
+            except playwright.Error:
+                pytest.skip('No Chromium or Edge available for chart editor checks')
+        try:
+            page = browser.new_page()
+            def serve_preview(route):
+                request = route.request
+                url = urlsplit(request.url)
+                response = client.open(url.path + ('?' + url.query if url.query else ''),
+                                       method=request.method, data=request.post_data, headers=dict(request.headers))
+                route.fulfill(status=response.status_code, headers=dict(response.headers), body=response.data)
+            page.route('**/*', serve_preview)
+            page.goto('http://chart.test/charts', wait_until='networkidle')
+            page.get_by_role('button', name='Manage charts', exact=True).click()
+            for index in range(5):
+                row = page.locator('[data-chart-id="custom_{0}"]'.format(index))
+                checkbox = row.locator('label').filter(has_text='Saved image').locator('input')
+                checkbox.click()
+            assert not checkbox.is_checked()
+            error = page.locator('#CHARTS__CONFIG-error').inner_text()
+            assert error == 'Only 4 charts are allowed for Saved image.'
+
+            settings = json.loads(page.locator('#CHARTS__CONFIG').input_value())
+            assert settings['SAVED_IMAGE_IDS'] == ['custom_0', 'custom_1', 'custom_2', 'custom_3']
+            settings['SAVED_IMAGE_IDS'].append('custom_4')
+            rejected = client.post('/ajax/charts', json={'CHARTS__CONFIG': json.dumps(settings)})
+            assert rejected.status_code == 400
+            assert error in rejected.json['CHARTS__CONFIG']
+
+            with page.expect_navigation(wait_until='networkidle'):
+                page.get_by_role('button', name='Save Configuration', exact=True).click()
+            assert application.extensions['chart_preview_config']['CHARTS']['SAVED_IMAGE_IDS'] == [
+                'custom_0', 'custom_1', 'custom_2', 'custom_3']
+        finally:
+            browser.close()
+
+
+@contextmanager
+def chart_preview_page(application):
+    from urllib.parse import urlsplit
+
+    playwright = pytest.importorskip('playwright.sync_api')
+    client = application.test_client()
+    with playwright.sync_playwright() as driver:
+        try:
+            browser = driver.chromium.launch(headless=True)
+        except playwright.Error:
+            try:
+                browser = driver.chromium.launch(channel='msedge', headless=True)
+            except playwright.Error:
+                pytest.skip('No Chromium or Edge available for chart browser checks')
+        try:
+            page = browser.new_page()
+            page.set_default_timeout(20000)
+            page.errors = []
+            page.on('pageerror', lambda error: page.errors.append(str(error)))
+            def serve_preview(route):
+                request = route.request
+                url = urlsplit(request.url)
+                response = client.open(url.path + ('?' + url.query if url.query else ''), method=request.method,
+                                       data=request.post_data, headers=dict(request.headers))
+                route.fulfill(status=response.status_code, headers=dict(response.headers), body=response.data)
+            page.route('**/*', serve_preview)
+            yield page
+        finally:
+            browser.close()
+
+
+def save_chart_editor(page):
+    with page.expect_navigation(wait_until='networkidle'):
+        page.get_by_role('button', name='Save Configuration', exact=True).click()
+    page.get_by_role('button', name='Manage charts', exact=True).click()
+
+
+def chart_destination(page, name, destination):
+    row = page.locator('.chart-builtin-row').filter(has_text=name) if name in ('Stars', 'Camera temperature') \
+        else page.locator('.chart-editor-row[data-chart-id="{0}"]'.format(name))
+    return row.locator('label').filter(has_text=destination).locator('input')
+
+
+def test_removing_every_migrated_custom_chart_prunes_references_and_survives_reload():
+    application = create_chart_preview()
+    configuration = application.extensions['chart_preview_config']
+    settings = migrate_chart_configuration({'CHARTS': {'CUSTOM_SLOT_1': 'sensor_user_0', 'CUSTOM_SLOT_2_MIN': -20}})
+    settings.update(VISIBLE_IDS=['stars', 'custom_1', 'custom_9'], OVERLAY_IDS=['custom_1', 'temp'],
+                    SAVED_IMAGE_IDS=['custom_2', 'gain'],
+                    AXIS_LIMITS={'custom_1': {'min': -40, 'max': 10}, 'stars': {'min': 0, 'max': None}})
+    configuration['CHARTS'] = validate_chart_configuration(settings)
+    with chart_preview_page(application) as page:
+        page.goto('http://chart.test/charts', wait_until='networkidle')
+        page.get_by_role('button', name='Manage charts', exact=True).click()
+        rows = page.locator('.chart-editor-row')
+        assert rows.count() == 9
+        while rows.count():
+            rows.first.get_by_role('button', name='Remove chart', exact=True).click()
+        assert page.locator('[data-chart-count]').inner_text() == '0 custom charts'
+        save_chart_editor(page)
+        assert rows.count() == 0
+        assert page.locator('[data-chart-count]').inner_text() == '0 custom charts'
+        page.wait_for_function("[...document.querySelectorAll('.chart-panel')].map(panel => panel.dataset.chartId).join() === 'stars'")
+        assert not page.errors
+    saved = configuration['CHARTS']
+    assert saved['CUSTOM'] == []
+    assert (saved['VISIBLE_IDS'], saved['OVERLAY_IDS'], saved['SAVED_IMAGE_IDS']) == (['stars'], ['temp'], ['gain'])
+    assert saved['AXIS_LIMITS'] == {'stars': {'min': 0.0, 'max': None}}
+    assert migrate_chart_configuration(configuration) == saved
+    assert [definition['id'] for definition in chart_definitions(configuration)] == [
+        definition['id'] for definition in BUILTIN_CHARTS]
+
+
+def test_chart_destinations_are_saved_and_reloaded_independently():
+    application = create_chart_preview()
+    configuration = application.extensions['chart_preview_config']
+    wanted = {
+        'custom_0': {'History': False, 'Browser': True, 'Saved image': False},
+        'custom_1': {'History': False, 'Browser': False, 'Saved image': True},
+        'custom_2': {'History': True, 'Browser': False, 'Saved image': False},
+        'Stars': {'History': True, 'Browser': False, 'Saved image': False},
+        'Camera temperature': {'History': False, 'Browser': True, 'Saved image': True},
+    }
+    with chart_preview_page(application) as page:
+        page.goto('http://chart.test/charts', wait_until='networkidle')
+        page.get_by_role('button', name='Manage charts', exact=True).click()
+        for name, destinations in wanted.items():
+            for destination, checked in destinations.items():
+                chart_destination(page, name, destination).set_checked(checked)
+        save_chart_editor(page)
+        for name, destinations in wanted.items():
+            for destination, checked in destinations.items():
+                assert chart_destination(page, name, destination).is_checked() is checked, (name, destination)
+        assert not page.errors
+    saved = configuration['CHARTS']
+    assert not {'custom_0', 'custom_1', 'temp'} & set(saved['VISIBLE_IDS'])
+    assert {'custom_2', 'stars'} <= set(saved['VISIBLE_IDS'])
+    assert saved['OVERLAY_IDS'] == ['custom_0', 'temp']
+    assert saved['SAVED_IMAGE_IDS'] == ['custom_1', 'temp']
+
+
+@pytest.mark.parametrize('limits', [{'min': 10}, {'max': -40}, {'min': -50, 'max': 10}])
+def test_missing_history_with_explicit_limits_matches_the_saved_renderer(monkeypatch, limits):
+    import numpy
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    application = create_chart_preview()
+    configuration = application.extensions['chart_preview_config']
+    configuration['CHARTS'].update(VISIBLE_IDS=['custom_0'], SAVED_IMAGE_IDS=['custom_0'],
+                                   AXIS_LIMITS={'custom_0': limits})
+    application.extensions['chart_preview_sensor_user_0_values'] = dict.fromkeys(range(36))
+    drawn = []
+    draw = FigureCanvasAgg.draw
+    def record_draw(canvas):
+        drawn.append(tuple(float(value) for value in canvas.figure.axes[0].get_ylim()))
+        draw(canvas)
+    monkeypatch.setattr(FigureCanvasAgg, 'draw', record_draw)
+    readings = [SimpleNamespace(createDate=datetime(2026, 10, 4, 20, 30) + timedelta(seconds=index * 30),
+                temp=None, stars_rolling=None, jsqm=None, exposure=None, gain=None, detections=None,
+                data={'sensor_user_0': None}) for index in range(3)]
+    render_saved_charts(numpy.zeros((480, 960, 3), dtype=numpy.uint8), configuration, readings)
+    with chart_preview_page(application) as page:
+        page.goto('http://chart.test/charts', wait_until='networkidle')
+        canvas = "document.querySelector('.chart-panel[data-chart-id=custom_0] canvas')"
+        page.wait_for_function("Chart.getChart({0})?.data.datasets[0].data.length === 36".format(canvas))
+        browser_range = page.evaluate("() => {{ const y = Chart.getChart({0}).scales.y; return [y.min, y.max]; }}".format(canvas))
+        assert page.locator('.chart-panel[data-chart-id=custom_0] .chart-no-data').is_visible()
+        assert not page.errors
+    assert tuple(browser_range) == drawn[0]
+    for key, value in limits.items():
+        assert browser_range[key == 'max'] == value
+
+
 @pytest.mark.parametrize('viewport', [(1440, 1000), (390, 844)])
 @pytest.mark.parametrize('fixed_limits', [False, True])
 def test_history_page_autoscales_all_series_and_uses_capture_time_labels(viewport, fixed_limits):
@@ -1452,6 +1821,21 @@ def test_browser_image_charts_show_larger_horizontal_minute_labels(view, viewpor
                 pytest.skip('No Chromium or Edge available for chart overlay browser checks')
         try:
             page = browser.new_page(viewport={'width': viewport[0], 'height': viewport[1]})
+            page.add_init_script('''{
+                window.observerRecords = [];
+                for (const name of ['ResizeObserver', 'MutationObserver']) {
+                    const NativeObserver = window[name];
+                    window[name] = class extends NativeObserver {
+                        constructor(callback) {
+                            super(callback);
+                            this.record = {targets: [], disconnected: false};
+                            window.observerRecords.push(this.record);
+                        }
+                        observe(target, ...options) { this.record.targets.push(target); return super.observe(target, ...options); }
+                        disconnect() { this.record.disconnected = true; return super.disconnect(); }
+                    };
+                }
+            }''')
             errors = []
             page.on('pageerror', lambda error: errors.append(str(error)))
             def serve_preview(route):
@@ -1542,12 +1926,22 @@ def test_browser_image_charts_show_larger_horizontal_minute_labels(view, viewpor
                     return text.right <= button.left || text.left >= button.right || text.bottom <= button.top || text.top >= button.bottom;
                 });
             }''')
+            page.evaluate('''() => {
+                const stage = document.getElementById('latest-image-stage');
+                const media = stage.querySelector('#latest-image, #canvas');
+                const message = document.getElementById('status-overlay');
+                window.overlayObserverRecords = window.observerRecords.filter(record =>
+                    record.targets.some(target => target === stage || target === media || target === message));
+            }''')
+            assert page.evaluate('window.overlayObserverRecords.length') == 3
+            assert page.evaluate('window.overlayObserverRecords.every(record => !record.disconnected)')
             if view == 'latest':
                 close.click()
             else:
                 close.press('Enter')
             assert not root.is_visible()
             assert root.locator('.chart-panel').count() == 0
+            assert page.evaluate('window.overlayObserverRecords.every(record => record.disconnected)')
             assert page.evaluate('(identifiers) => identifiers.every(identifier => !Chart.instances[identifier])', chart_ids)
             assert not root.evaluate("root => root.classList.contains('is-dragging')")
             assert page.evaluate("localStorage.getItem('chart-overlay-position:1')") is None
@@ -1572,7 +1966,6 @@ def test_browser_image_charts_show_larger_horizontal_minute_labels(view, viewpor
 def test_production_chart_page_exposes_editor_only_to_configuration_administrators(authenticated, admin, disabled, expected):
     import math
     from flask import request
-    from indi_allsky.charts import BUILTIN_CHARTS, MAX_CUSTOM_CHARTS
 
     application = create_chart_preview(login_disabled=disabled)
     save_view = application.view_functions['indi_allsky.ajax_chart_config_view'].view_class
@@ -1581,8 +1974,7 @@ def test_production_chart_page_exposes_editor_only_to_configuration_administrato
     choices = {'Sensors': [('sensor_user_0', 'User slot 0')]}
     namespace = {'TemplateView': template_view, 'request': request, 'math': math, 'json': json, 'app': application,
                  'current_user': SimpleNamespace(is_authenticated=authenticated, is_admin=admin),
-                 'chart_configuration': chart_configuration, 'chart_definitions': chart_definitions,
-                 'BUILTIN_CHARTS': BUILTIN_CHARTS, 'MAX_CUSTOM_CHARTS': MAX_CUSTOM_CHARTS,
+                 'chart_page_context': chart_page_context, 'chart_editor_context': chart_editor_context,
                  'IndiAllskyChartHistoryForm': lambda: None, 'IndiAllskyChartConfigForm': form_type,
                  'IndiAllskyConfigForm': SimpleNamespace(CUSTOM_CHART_choices={}, SENSOR_SLOT_choices=choices)}
     tree = ast.parse((ROOT / 'indi_allsky/flask/views.py').read_text(encoding='utf-8'))
@@ -1599,6 +1991,8 @@ def test_production_chart_page_exposes_editor_only_to_configuration_administrato
         if expected:
             assert context['chart_source_choices']['Sensors'] == [('sensor_user_0', 'Sky temperature')]
             assert json.loads(context['form_config'].CHARTS__CONFIG.data)['CUSTOM'] == view.indi_allsky_config['CHARTS']['CUSTOM']
+            assert context['chart_image_maximum'] == 4
+            assert 'chart_editor_settings' not in context
     assert choices == {'Sensors': [('sensor_user_0', 'User slot 0')]}
 
 

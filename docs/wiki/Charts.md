@@ -20,7 +20,10 @@ supported as a safety bound.
 Chart settings are saved only from Manage charts; the general Settings form does
 not submit chart settings. Legacy nine-slot settings are converted to custom
 definitions when loaded and stored in that format on the next configuration
-save. Their IDs, sources, minima and destination preferences are retained.
+save. Their IDs, sources, minima and destination preferences are retained. A
+legacy slot with an unknown source or non-numeric minimum falls back to that
+slot's default instead of stopping the configuration from loading. Each such
+value is logged once per process until the next save stores the replacement.
 Removing every custom chart leaves an empty list rather than restoring the old slots.
 
 ## Axes
@@ -37,7 +40,9 @@ Each standard or custom chart has a sliders icon in the chart settings.
 Its **Y-axis limits** control accepts an optional minimum and maximum. Blank
 values use automatic data-based scaling. Explicit values set a fixed
 bound; if both are entered, the minimum must be below the maximum. Clearing both
-restores the default behavior. Limits apply to history, browser and saved-image
+restores the default behavior. A single bound still applies when there are no
+readings, so an empty chart shows the same range in the browser and saved image.
+Limits apply to history, browser and saved-image
 charts, and remain attached to the chart when it is renamed or reordered.
 Histogram scaling is unchanged.
 
@@ -109,9 +114,57 @@ charts. Existing files, raw/FITS images, keograms, panoramas and circular-displa
 outputs are not changed, and measurements occur before chart compositing.
 The chart subsystem owns the capture adapter and its camera-history query.
 
-Existing capture installations must install `matplotlib>=3.5.3` in their capture
-virtual environment, or rerun the normal dependency setup. A missing renderer is
-logged without stopping capture. Web-only installations do not need Matplotlib.
+### Matplotlib dependency
+
+Saved-image charts need `matplotlib>=3.5.3` in the capture virtual environment.
+It is listed in every supported requirements file, so new installs and the
+normal dependency setup install it. Existing installations can rerun that setup
+or `pip install "matplotlib>=3.5.3"` in the virtual environment. Matplotlib is
+imported only while a saved-image chart is drawn. With no saved-image charts
+selected (the default), or in focus mode, capture neither loads Matplotlib
+nor queries chart history. Web-only installations do not need it.
+
+On Raspberry Pi, Matplotlib and its compiled dependencies (`kiwisolver`,
+`contourpy`, `fonttools`) are normally installed from prebuilt
+[piwheels](https://www.piwheels.org/project/matplotlib/) wheels for 32-bit
+armv6l/armv7l and from PyPI wheels for 64-bit aarch64. That adds a few tens of
+megabytes of installed packages rather than a compile. If no wheel matches
+the system Python, pip builds from source; `setup.sh` already installs the
+FreeType and compiler packages this needs, but on a Pi Zero or Pi 1 the build
+can take a long time. The armv6l + Python 3.13 (Debian 13) combination already
+fails on the existing numpy pin, independently of Matplotlib. Rendering draws one
+small figure per selected chart (at most four) per capture, so leave saved-image
+charts off on very slow boards if capture time matters.
+
+A missing renderer is logged without stopping capture. Render failures log one
+traceback per consecutive failure sequence while capture keeps retrying; a
+successful render allows the next failure to be logged again.
+
+## Code Flow
+
+The shared model in [charts.py](../../indi_allsky/charts.py) defines and validates
+chart configuration and builds the page, overlay and editor context
+(`chart_page_context`, `chart_overlay_context`, `chart_editor_context`).
+[ChartView](../../indi_allsky/flask/views.py) and the latest-image views only pass
+those through; keep chart-specific logic in the shared model rather than the views.
+`JsonChartView` retrieves history and prepares the response using the shared model.
+[allsky-charts.js](../../indi_allsky/flask/static/js/allsky-charts.js) requests
+that data, prepares overlay time-series points, and updates Chart.js panels.
+[chart-editor.js](../../indi_allsky/flask/static/js/chart-editor.js) handles
+editing and submits settings to `AjaxChartConfigView`; it does not fetch chart
+history or render the charts. Saved-image charts use the capture adapter and
+renderer in the shared model.
+
+`CUSTOM` stores ordered definitions with a stable `id`, a sensor `source`, an
+optional `label`, and a legacy `min`. Blank labels resolve from camera metadata
+for display without changing the saved definition. The legacy minimum is retained
+for compatibility, not applied as a custom axis bound. Optional explicit bounds
+live separately in `AXIS_LIMITS`, keyed by ID; the three destination ID lists
+select which charts appear. The server migrates legacy slots and normalizes and
+validates settings before the editor receives them, and validates them again
+when saving. Browser and saved-image renderers use the same normalized model.
+For remote cameras, selections are mapped to remote IDs by ID or source; the
+editor still changes the local configuration.
 
 ## Future Sources
 

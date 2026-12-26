@@ -61,7 +61,11 @@ def image_geometry(config, sensor_shape, binning):
     if config.get('IMAGE_SCALE', 100) != 100:
         processor.scale_image()
     processor.add_border()
-    return processor.sensor_to_image, processor.image.shape
+    matrix = numpy.asarray(processor.sensor_to_image, dtype=float)
+    if (matrix.shape != (3, 3) or not numpy.isfinite(matrix).all()
+            or abs(numpy.linalg.det(matrix[:2, :2])) < 1e-10):
+        raise ValueError('VirtualSky image transform is invalid or singular')
+    return matrix, processor.image.shape
 
 
 def exposure_midpoint(header, ended_at, exposure, elapsed):
@@ -117,12 +121,26 @@ class MoonSkyGuide:
         if saved.get('camera_uuid', i_ref.camera_uuid) != i_ref.camera_uuid:
             return False
         if latitude is not None and longitude is not None and saved.get('source') == 'automatic':
-            if abs(saved['latitude'] - latitude) > 0.01 or abs(saved['longitude'] - longitude) > 0.01:
+            try:
+                if (abs(float(saved['latitude']) - latitude) > 0.01
+                        or abs(float(saved['longitude']) - longitude) > 0.01):
+                    return False
+            except (KeyError, TypeError, ValueError, OverflowError):
                 return False
         shape = i_ref.hdulist[0].data.shape[-2:]
         reference_shape = saved.get('sensor_shape', shape)
         reference_binning = saved.get('binning', i_ref.binning)
-        return all(a * reference_binning == b * i_ref.binning for a, b in zip(reference_shape, shape))
+        try:
+            if (len(reference_shape) != 2 or len(shape) != 2
+                    or any(type(value) is not int or value <= 0 for value in reference_shape)
+                    or any(type(value) is not int or value <= 0 for value in shape)
+                    or type(reference_binning) is not int or reference_binning <= 0
+                    or type(i_ref.binning) is not int or i_ref.binning <= 0):
+                return False
+            return all(a * reference_binning == b * i_ref.binning
+                       for a, b in zip(reference_shape, shape))
+        except (TypeError, ValueError, OverflowError):
+            return False
 
     def align_first_image(self, image, i_ref, latitude, longitude, persist):
         if self.is_aligned(i_ref, latitude, longitude) or time.monotonic() < self._retry_after:
@@ -188,6 +206,9 @@ class MoonSkyGuide:
         model = self.config.get('VIRTUALSKY', {}).get('CALIBRATION')
         shape = tuple(saved.get('sensor_shape', i_ref.hdulist[0].data.shape[-2:]))
         binning = saved.get('binning', i_ref.binning)
+        if (len(shape) != 2 or any(type(value) is not int or value <= 0 for value in shape)
+                or type(binning) is not int or binning <= 0):
+            raise ValueError('Saved VirtualSky sensor dimensions or binning are invalid')
         key = (pipelineSignature(self.config), shape, binning)
         if key != self._geometry_key:
             self._geometry = image_geometry(self.config, shape, binning)
@@ -228,7 +249,9 @@ class MoonSkyGuide:
         # Sample the full small-circle limb, not just four tangent axes.
         # Off-axis fisheye projection is anisotropic; four samples can miss
         # the major axis and underestimate the conservative sensor radius.
-        limb_angles = numpy.linspace(0, 2 * math.pi, 64, endpoint=False)
+        # 256 samples keep the maximum-radius discretisation error negligible
+        # for the Moon's small angular diameter, including near the fisheye rim.
+        limb_angles = numpy.linspace(0, 2 * math.pi, 256, endpoint=False)
         limb_vectors = (numpy.cos(limb_angles)[:, None] * tangent
                         + numpy.sin(limb_angles)[:, None] * across)
         limb_rays = (direction * math.cos(angular_radius)
@@ -262,7 +285,15 @@ class MoonSkyGuide:
         points[:, :2] = (points[:, :2] + 0.5) * scale - 0.5
         point = points[0]
         self._prediction = point[:2].copy()
-        self.expected_radius = float(numpy.linalg.norm(points[1:, :2] - point[:2], axis=1).max())
+        limb_offsets = points[1:, :2] - point[:2]
+        sampled_radius = float(numpy.linalg.norm(limb_offsets, axis=1).max())
+        # Inflate by the maximum chord-to-arc sagitta for one sampling interval.
+        # This prevents the sampled polygon from under-sizing the predicted disk.
+        self.expected_radius = sampled_radius / math.cos(math.pi / len(limb_offsets))
+        sensor_height, sensor_width = i_ref.hdulist[0].data.shape[-2:]
+        if (numpy.any(points[1:, 0] < 0) or numpy.any(points[1:, 0] >= sensor_width)
+                or numpy.any(points[1:, 1] < 0) or numpy.any(points[1:, 1] >= sensor_height)):
+            raise ValueError('Predicted lunar limb extends beyond the sensor image')
         if self.expected_radius < 2.5:
             raise ValueError('Predicted Moon is too small to resolve surface detail at this sensor scale')
         margin = self.config.get('MOON_COMPOSITE', {}).get('SEARCH_MARGIN', 0.2)
@@ -271,7 +302,6 @@ class MoonSkyGuide:
             * scale,
         )
         tolerance = max(24, maximum_tolerance * (1 if expanded else 0.5))
-        sensor_height, sensor_width = i_ref.hdulist[0].data.shape[-2:]
         lock_key = (
             i_ref.camera_uuid, key, i_ref.binning, sensor_height, sensor_width,
             tuple(values.values()), latitude, longitude, elevation, margin,

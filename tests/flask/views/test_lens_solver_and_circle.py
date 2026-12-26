@@ -97,19 +97,19 @@ def test_ajax_lens_solver_solve_validation_errors(flask_app, lens_solver_db):
     client = flask_app.test_client()
     with patch.dict(flask_app.config, {'LOGIN_DISABLED': True}):
         # 1. Missing solver request values
-        with patch('indi_allsky.flask.views.parseSolverRequestValues', return_value=({}, 'Invalid solver params')):
+        with patch('indi_allsky.lens_solver.parseSolverRequestValues', return_value=({}, 'Invalid solver params')):
             res = client.post('/indi-allsky/ajax/lens_solver', json={'action': 'solve'})
             assert res.status_code == 400
             assert res.get_json()['message'] == 'Invalid solver params'
 
         # 2. Missing camera_id and timestamp
-        with patch('indi_allsky.flask.views.parseSolverRequestValues', return_value=({}, None)):
+        with patch('indi_allsky.lens_solver.parseSolverRequestValues', return_value=({}, None)):
             res = client.post('/indi-allsky/ajax/lens_solver', json={'action': 'solve'})
             assert res.status_code == 400
             assert res.get_json()['message'] == 'camera_id and timestamp required'
 
         # 3. Unknown camera_id
-        with patch('indi_allsky.flask.views.parseSolverRequestValues', return_value=({}, None)):
+        with patch('indi_allsky.lens_solver.parseSolverRequestValues', return_value=({}, None)):
             res = client.post('/indi-allsky/ajax/lens_solver', json={
                 'action': 'solve',
                 'camera_id': 999,
@@ -119,7 +119,7 @@ def test_ajax_lens_solver_solve_validation_errors(flask_app, lens_solver_db):
             assert res.get_json()['message'] == 'Unknown camera'
 
         # 4. Invalid timestamp (OverflowError)
-        with patch('indi_allsky.flask.views.parseSolverRequestValues', return_value=({}, None)):
+        with patch('indi_allsky.lens_solver.parseSolverRequestValues', return_value=({}, None)):
             res = client.post('/indi-allsky/ajax/lens_solver', json={
                 'action': 'solve',
                 'camera_id': 1,
@@ -129,7 +129,7 @@ def test_ajax_lens_solver_solve_validation_errors(flask_app, lens_solver_db):
             assert res.get_json()['message'] == 'Invalid timestamp'
 
         # 5. Image not found for timestamp
-        with patch('indi_allsky.flask.views.parseSolverRequestValues', return_value=({}, None)):
+        with patch('indi_allsky.lens_solver.parseSolverRequestValues', return_value=({}, None)):
             res = client.post('/indi-allsky/ajax/lens_solver', json={
                 'action': 'solve',
                 'camera_id': 1,
@@ -159,7 +159,7 @@ def test_ajax_lens_solver_solve_missing_file_and_errors(flask_app, lens_solver_d
 
     with patch.dict(flask_app.config, {'LOGIN_DISABLED': True}):
         # 1. Missing filesystem path
-        with patch('indi_allsky.flask.views.parseSolverRequestValues', return_value=({}, None)):
+        with patch('indi_allsky.lens_solver.parseSolverRequestValues', return_value=({}, None)):
             with patch.object(IndiAllSkyDbImageTable, 'getFilesystemPath', return_value=Path('/tmp/non_existent_image_file.jpg')):
                 res = client.post('/indi-allsky/ajax/lens_solver', json={
                     'action': 'solve',
@@ -173,7 +173,7 @@ def test_ajax_lens_solver_solve_missing_file_and_errors(flask_app, lens_solver_d
         test_img_path = Path('/tmp/test_lens_image.jpg')
         test_img_path.touch()
         try:
-            with patch('indi_allsky.flask.views.parseSolverRequestValues', return_value=({}, None)):
+            with patch('indi_allsky.lens_solver.parseSolverRequestValues', return_value=({}, None)):
                 with patch.object(IndiAllSkyDbImageTable, 'getFilesystemPath', return_value=test_img_path):
                     mock_lock = MagicMock()
                     mock_lock.acquire.return_value = False
@@ -187,9 +187,9 @@ def test_ajax_lens_solver_solve_missing_file_and_errors(flask_app, lens_solver_d
                         assert 'already in progress' in res.get_json()['message']
 
             # 3. Solver exception (500)
-            with patch('indi_allsky.flask.views.parseSolverRequestValues', return_value=({}, None)):
+            with patch('indi_allsky.lens_solver.parseSolverRequestValues', return_value=({}, None)):
                 with patch.object(IndiAllSkyDbImageTable, 'getFilesystemPath', return_value=test_img_path):
-                    with patch('indi_allsky.flask.views.IndiAllSkyLensSolver') as mock_solver_cls:
+                    with patch('indi_allsky.lens_solver.IndiAllSkyLensSolver') as mock_solver_cls:
                         mock_solver_cls.return_value.solve.side_effect = Exception('Solver fail')
                         res = client.post('/indi-allsky/ajax/lens_solver', json={
                             'action': 'solve',
@@ -200,9 +200,9 @@ def test_ajax_lens_solver_solve_missing_file_and_errors(flask_app, lens_solver_d
                         assert res.get_json()['message'] == 'Solver error -- check server logs'
 
             # 4. Successful solve
-            with patch('indi_allsky.flask.views.parseSolverRequestValues', return_value=({}, None)):
+            with patch('indi_allsky.lens_solver.parseSolverRequestValues', return_value=({}, None)):
                 with patch.object(IndiAllSkyDbImageTable, 'getFilesystemPath', return_value=test_img_path):
-                    with patch('indi_allsky.flask.views.IndiAllSkyLensSolver') as mock_solver_cls:
+                    with patch('indi_allsky.lens_solver.IndiAllSkyLensSolver') as mock_solver_cls:
                         mock_solver_cls.return_value.solve.return_value = {'success': True, 'focal_length': 2.1}
                         res = client.post('/indi-allsky/ajax/lens_solver', json={
                             'action': 'solve',
@@ -221,14 +221,14 @@ def test_ajax_lens_solver_save_action(flask_app, lens_solver_db):
 
     # 1. Validation error in save
     with patch.dict(flask_app.config, {'LOGIN_DISABLED': True}):
-        with patch('indi_allsky.flask.views.parseSolverRequestValues', return_value=({}, 'Invalid save params')):
+        with patch('indi_allsky.lens_solver.parseSolverRequestValues', return_value=({}, 'Invalid save params')):
             res = client.post('/indi-allsky/ajax/lens_solver', json={'action': 'save'})
             assert res.status_code == 400
             assert res.get_json()['message'] == 'Invalid save params'
 
     # 2. Successful save without reload
     with patch.dict(flask_app.config, {'LOGIN_DISABLED': True}):
-        with patch('indi_allsky.flask.views.parseSolverRequestValues', return_value=({'focal_length': 2.1}, None)):
+        with patch('indi_allsky.lens_solver.parseSolverRequestValues', return_value=({'focal_length': 2.1}, None)):
             with patch('indi_allsky.flask.views.applySolvedValuesToConfig'):
                 res = client.post('/indi-allsky/ajax/lens_solver', json={'action': 'save', 'RELOAD_ON_SAVE': False})
                 assert res.status_code == 200
@@ -237,7 +237,7 @@ def test_ajax_lens_solver_save_action(flask_app, lens_solver_db):
 
     # 3. Successful save with reload_on_save
     with patch.dict(flask_app.config, {'LOGIN_DISABLED': True}):
-        with patch('indi_allsky.flask.views.parseSolverRequestValues', return_value=({'focal_length': 2.1}, None)):
+        with patch('indi_allsky.lens_solver.parseSolverRequestValues', return_value=({'focal_length': 2.1}, None)):
             with patch('indi_allsky.flask.views.applySolvedValuesToConfig'):
                 res = client.post('/indi-allsky/ajax/lens_solver', json={'action': 'save', 'RELOAD_ON_SAVE': True})
                 assert res.status_code == 200

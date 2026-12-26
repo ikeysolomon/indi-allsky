@@ -8,6 +8,65 @@ The Moon is not resized.
 This is replacement/alpha compositing, not a screen blend
 (which would keep an already white moon white).
 
+## Quick start
+
+1. Use a native INDI camera and configure a valid **Moon Mode** gain/binning
+   profile.
+2. Enable **Recover Moon Surface Detail (Experimental)** and start with a
+   1 ms short exposure. Keep the normal Moon Mode exposure unchanged.
+3. Save, restart capture, and confirm the first images use the normal long
+   exposure if alignment is not yet available.
+4. Review the bracket and composite logs, then inspect original long/short
+   frames and the full-resolution result. Disable the feature if pairing,
+   alignment or image quality is uncertain.
+
+The option is disabled by default. A configuration reload that changes the
+Moon-composite enable state, short exposure, or Moon Mode gain/binning now
+cancels an in-flight pair and preserves its completed long frame as an ordinary
+image. This prevents a pair from mixing settings from two configurations.
+
+## Compatibility at a glance
+
+| Requirement | What to verify on the actual driver |
+|---|---|
+| Exposure metadata | Both FITS frames report a finite positive `EXPTIME` or `EXPOSURE` matching the requested duration. |
+| Timestamp | `DATE-OBS` is valid and advances between frames; note timezone and precision. |
+| Short exposure | The driver accepts the configured duration without silently rounding it outside tolerance. |
+| BLOB delivery | One complete FITS BLOB arrives for each request, in order, with no delayed/replayed frame. |
+| Abort/recovery | Record whether abort is supported and how long the camera takes to return to idle. |
+| Sustained operation | Complete at least 100 consecutive brackets without pairing errors, stuck captures or unexpected cadence loss. |
+
+Do not infer compatibility from the camera model alone: INDI driver versions
+and firmware can change metadata and timing behaviour. Record the camera,
+driver/version, INDI/PyIndi versions and host alongside the results. A driver
+that omits or coarsely rounds timestamps cannot provide a universal guarantee
+against replayed frames with matching exposure metadata.
+
+## Repeatable processing benchmark
+
+Compare the same camera, gain, binning, sky exposure and capture period with
+Moon Composite disabled and enabled. Warm the image pipeline first, then collect
+at least 100 frames per mode on the intended host. Keep original FITS files and
+the matching application logs.
+
+Record these separately rather than reporting one blended timing:
+
+- **Capture cadence:** median and p95 time between successive long-exposure
+  starts; also record the configured exposure period and any missed periods.
+- **Bracket overhead:** short-exposure duration plus its readout/delivery time.
+- **Processing:** median and p95 from receipt of the second BLOB to completion
+  of the composite. Use the bracket-specific log timestamps; do not use total
+  process CPU time as a substitute for wall-clock latency.
+- **Backlog:** maximum image-queue depth and whether it continues to grow.
+- **Recovery:** number of rejected pairs, timeouts, reconnects and ordinary
+  captures lost during recovery.
+
+Report host model, CPU governor, storage, image dimensions/bit depth, driver
+version, sample count and both enabled/disabled results. Do not add a hard
+performance threshold to CI: timing varies substantially across cameras and
+hosts. The benchmark is a hardware characterization, not a unit test.
+
+
 ## Configuration
 
 Currently supported only by `CAMERA_INTERFACE: "indi"` (native active INDI).

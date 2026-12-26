@@ -131,6 +131,31 @@ def test_bloom_background_match_recovers_crushed_detail_without_a_flat_plateau(d
     assert numpy.all(long[64, 82].astype(int) - long[64, 46] >= 16)
 
 
+@pytest.mark.parametrize('color', [False, True])
+@pytest.mark.parametrize('sky', [243, 255])
+def test_bright_sky_does_not_flatten_native_lunar_detail(color, sky):
+    image = numpy.full((160, 160), sky, numpy.uint8)
+    mask = numpy.zeros_like(image)
+    cv2.circle(mask, (80, 80), 36, 1, -1)
+    image[mask != 0] = 255
+    short = numpy.full_like(image, 3)
+    cv2.circle(short, (80, 80), 12, 220, -1)
+    cv2.circle(short, (77, 80), 4, 30, -1)
+    if color:
+        image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+        short = cv2.cvtColor(short, cv2.COLOR_GRAY2BGR)
+    original = image.copy()
+    detail = short.astype(numpy.uint16) * 256
+    assert moon.blend(
+        image, short, (0, 0, 160, 160), display_patch=numpy.full_like(short, 250),
+        detail_patch=detail, replacement_mask=mask,
+        expected=(80, 80), expected_radius=12,
+    )
+    assert numpy.all(image[80, 86].astype(int) >= image[80, 77].astype(int) + 40)
+    numpy.testing.assert_allclose(image[80, 55], sky, atol=1)
+    numpy.testing.assert_array_equal(image[:30], original[:30])
+
+
 def test_expanded_mask_does_not_hide_short_exposure_clipping():
     short = lunar_patch()
     long = numpy.full_like(short, 25)
@@ -235,7 +260,7 @@ def test_textured_cloud_boundary_is_rejected_without_changing_image():
     numpy.testing.assert_array_equal(image, before)
 
 
-@pytest.mark.parametrize('fault', ['shape', 'dtype', 'no-contrast', 'white-sky'])
+@pytest.mark.parametrize('fault', ['shape', 'dtype', 'no-contrast'])
 def test_invalid_detail_recovery_is_explicit_and_does_not_change_image(fault):
     patch = lunar_patch()
     detail = patch.astype(numpy.uint16) * 256
@@ -246,10 +271,8 @@ def test_invalid_detail_recovery_is_explicit_and_does_not_change_image(fault):
         detail = detail.astype(numpy.float32)
     elif fault == 'no-contrast':
         detail[:] = 0
-    else:
-        image[:] = 255
     before = image.copy()
-    with pytest.raises(ValueError, match='Native Moon detail|no usable contrast|too bright'):
+    with pytest.raises(ValueError, match='Native Moon detail|no usable contrast'):
         moon.blend(image, patch, (0, 0, 80, 80), display_patch=numpy.zeros_like(patch), detail_patch=detail)
     numpy.testing.assert_array_equal(image, before)
 

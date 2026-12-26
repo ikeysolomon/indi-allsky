@@ -197,9 +197,12 @@ samples). Residual RMS must not exceed the greater of three display levels or
 check is skipped, not replaced with an invented smooth cloud pattern.
 If the sky's display transfer crushes or clips otherwise valid lunar contrast,
 the compositor instead maps the native short-frame detail into the available
-display headroom, before losing it to 8-bit quantization. This changes display
-brightness, not physical size or feature geometry, and cannot reconstruct
-clipped native detail or the actual clouds hidden by the blown-out footprint.
+display headroom, before losing it to 8-bit quantization. If the fitted sky is
+nearly white, the lunar pixels are locally darkened to retain at least 64 levels
+of display range; the fitted background outside the lunar silhouette is unchanged.
+This can make the lunar limb stand out against a bright halo. It changes display
+brightness, not physical size or feature geometry, and cannot reconstruct clipped
+native detail or the actual clouds hidden by the blown-out footprint.
 Diagnostic split previews deliberately retain their original transfer, linear
 side and divider rather than applying this display recovery.
 The linear short Moon still controls shape, size and clipping checks;
@@ -219,8 +222,8 @@ The larger long-exposure footprint has its own outer dilation and feather, each
 at 7.5% of its equivalent radius, clamped to 2-16 pixels. The detected footprint
 is fully replaced; the fade is outside it so saturated pixels are not blended
 back into its edge. This does not soften or enlarge the
-short Moon's limb. Insufficient sky samples or a nearly white surrounding sky
-cause a logged skip rather than an untrustworthy replacement.
+short Moon's limb. Insufficient or unreliable sky samples cause a logged skip
+rather than an untrustworthy replacement.
 The enable switch remains opt-in; there are no location, size, threshold, or
 opacity controls.
 

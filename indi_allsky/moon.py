@@ -26,6 +26,7 @@ class MoonCapture:
     failure: Optional[str] = None
     long_frame: Optional[dict] = None
     short_exposure: float = 0.001
+    config_signature: Optional[Tuple[bool, float, object, object]] = None
 
 
 def validate_config(config):

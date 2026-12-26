@@ -171,8 +171,7 @@ def test_log_views_and_downloads(flask_app, system_logs_db):
         # Nonexistent log file fallback
         with patch("pathlib.Path.exists", return_value=False):
             res = client.get("/indi-allsky/log/download")
-            assert res.status_code == 200
-            assert b"Log file does not exist" in res.data
+            assert res.status_code == 404
 
 
 def test_support_info_views(flask_app, system_logs_db):

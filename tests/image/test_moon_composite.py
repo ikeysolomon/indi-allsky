@@ -723,6 +723,7 @@ def capture_worker():
     worker = cls()
     worker.config = {'CAMERA_INTERFACE': 'indi', 'MOON_COMPOSITE': {'ENABLE': True, 'EXPOSURE': 0.001}}
     worker.indiclient = mock.Mock()
+    worker._continueMoonComposite = lambda: worker.indiclient.continueMoonComposite()
     worker.night = True
     worker.moonmode = True
     worker.focus_mode = False

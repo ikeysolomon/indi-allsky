@@ -229,7 +229,7 @@ def test_ajax_lens_solver_save_action(flask_app, lens_solver_db):
     # 2. Successful save without reload
     with patch.dict(flask_app.config, {'LOGIN_DISABLED': True}):
         with patch('indi_allsky.lens_solver.parseSolverRequestValues', return_value=({'focal_length': 2.1}, None)):
-            with patch('indi_allsky.flask.views.applySolvedValuesToConfig'):
+            with patch('indi_allsky.lens_solver.applySolvedValuesToConfig'):
                 res = client.post('/indi-allsky/ajax/lens_solver', json={'action': 'save', 'RELOAD_ON_SAVE': False})
                 assert res.status_code == 200
                 assert res.get_json()['success'] is True
@@ -238,7 +238,7 @@ def test_ajax_lens_solver_save_action(flask_app, lens_solver_db):
     # 3. Successful save with reload_on_save
     with patch.dict(flask_app.config, {'LOGIN_DISABLED': True}):
         with patch('indi_allsky.lens_solver.parseSolverRequestValues', return_value=({'focal_length': 2.1}, None)):
-            with patch('indi_allsky.flask.views.applySolvedValuesToConfig'):
+            with patch('indi_allsky.lens_solver.applySolvedValuesToConfig'):
                 res = client.post('/indi-allsky/ajax/lens_solver', json={'action': 'save', 'RELOAD_ON_SAVE': True})
                 assert res.status_code == 200
                 assert res.get_json()['success'] is True

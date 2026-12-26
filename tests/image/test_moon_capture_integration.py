@@ -236,6 +236,31 @@ def test_one_operation_owns_short_long_request_and_completion(runtime):
         Path(short['filename']).unlink()
 
 
+
+def test_config_change_during_bracket_cancels_pair_and_preserves_long_frame(runtime, caplog):
+    client = runtime.client
+    runtime.worker.shoot(0.1, 75, 1, sync=False)
+    operation = client._moon_capture
+    client.newBLOB(blob(0.1))
+    long_frame = operation.long_frame
+    assert operation.status == 'received'
+
+    changed = dict(client.config)
+    changed['MOON_COMPOSITE'] = dict(client.config['MOON_COMPOSITE'], EXPOSURE=0.002)
+    client.updateConfig(changed)
+
+    assert operation.status == 'cancelled'
+    assert operation.short_frame is None
+    assert 'settings changed' in caplog.text
+    preserved = runtime.image_q.get(timeout=2)
+    try:
+        assert preserved['filename'] == long_frame['filename']
+        assert Path(preserved['filename']).exists()
+    finally:
+        Path(preserved['filename']).unlink()
+
+
+
 def test_delayed_long_blob_cannot_become_the_short_exposure(runtime, caplog):
     client = runtime.client
     runtime.worker.shoot(0.1, 75, 1, sync=False)

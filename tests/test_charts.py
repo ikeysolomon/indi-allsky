@@ -918,12 +918,14 @@ def test_latest_image_response_exposes_recorded_label_bounds_without_changing_le
                  'IndiAllSkyDbCameraTable': SimpleNamespace(id=column('id'))}
     exec(compile(ast.Module(body=methods, type_ignores=[]), 'production-latest-image-bounds', 'exec'), namespace)
     query = MagicMock()
-    image = SimpleNamespace(width=640, height=480, data={'chart_label_bounds': bounds}, getUrl=lambda **kwargs: '/image.jpg')
-    query.join.return_value.filter.return_value.order_by.return_value.first.return_value = image
-    view = SimpleNamespace(camera_now=datetime(2026, 10, 4), web_nonlocal_images=False, s3_prefix=None,
-                           model=SimpleNamespace(query=query, camera=object(), createDate=column('createDate')),
+    image = SimpleNamespace(width=640, height=480, createDate=datetime(2026, 10, 4),
+                            data={'chart_label_bounds': bounds}, getUrl=lambda **kwargs: '/image.jpg')
+    query.join.return_value = query.filter.return_value = query.order_by.return_value = query
+    query.first.return_value = image
+    view = SimpleNamespace(camera_now=datetime(2026, 10, 4), web_nonlocal_images=False, local_images_allowed=True, s3_prefix=None,
+                           model=SimpleNamespace(query=query, camera=object(), createDate=column('createDate'), id=column('id')),
                            history_seconds=900, cameraSetup=MagicMock(), indi_allsky_config={}, capture_pause=False)
-    view.getLatestImage = lambda camera_id, history: namespace['getLatestImage'](view, camera_id, history)
+    view.getLatestImage = lambda camera_id, history, **kwargs: namespace['getLatestImage'](view, camera_id, history, **kwargs)
     result = namespace['get_objects'](view)['latest_image']
     expected = {'url': '/image.jpg', 'width': 640, 'height': 480, 'message': ''}
     if bounds:
@@ -1366,7 +1368,8 @@ def create_chart_preview(login_disabled=True, save_error=None, csrf_enabled=Fals
 
     @blueprint.route('/js/latest', endpoint='js_latest_image_view')
     def latest_response():
-        return jsonify(latest_image={'url': '/image.jpg', 'message': '2026-10-04 20:45 | Exposure 15s | Gain 50',
+        return jsonify(latest_image={'url': application.extensions.get('chart_preview_image_url', '/image.jpg'),
+                                     'message': '2026-10-04 20:45 | Exposure 15s | Gain 50',
                                      'label_bounds': [[10, 10, 360, 128]]})
 
     @blueprint.route('/image.jpg')
@@ -1845,7 +1848,7 @@ def test_browser_image_charts_show_larger_horizontal_minute_labels(view, viewpor
             page.route('**/*', serve_preview)
             page.goto('http://chart.test/' + view, wait_until='networkidle')
             page.wait_for_function("Chart.getChart(document.querySelector('.latest-chart-overlays canvas'))?.data.datasets[0].data.length > 0")
-            page.wait_for_function("getComputedStyle(document.querySelector('#latest-image-stage > img, #latest-image-stage > canvas')).opacity === '1'")
+            page.wait_for_function("document.querySelector('.latest-chart-overlays').style.getPropertyValue('--chart-overlay-scale')")
             charts = page.evaluate('''() => [...document.querySelectorAll('.latest-chart-overlays canvas')].map(canvas => {
                 const chart = Chart.getChart(canvas);
                 return {identifier:canvas.closest('.chart-panel').dataset.chartId, rotation: chart.scales.x.labelRotation, labels: chart.scales.x.ticks.map(tick => tick.label), font:chart.options.scales.x.ticks.font.size,
@@ -1899,6 +1902,14 @@ def test_browser_image_charts_show_larger_horizontal_minute_labels(view, viewpor
             if view == 'latest':
                 displayed_scale = page.locator('#latest-image').evaluate('media => Math.min(media.getBoundingClientRect().width / media.naturalWidth, media.getBoundingClientRect().height / media.naturalHeight)')
                 assert scale == pytest.approx(displayed_scale)
+                if viewport == (1440, 1000) and chart_count == 1:
+                    page.evaluate("window.originalChartImage = document.getElementById('latest-image')")
+                    application.extensions['chart_preview_image_url'] = '/image.jpg?v=2'
+                    page.wait_for_function("document.getElementById('latest-image') !== window.originalChartImage")
+                    assert page.evaluate('''() => window.observerRecords.some(record =>
+                        record.targets.includes(document.getElementById('latest-image')))''')
+                    assert page.locator('#latest-image').evaluate('image => image.naturalWidth') > 0
+                    del application.extensions['chart_preview_image_url']
             assert all(panel['width'] == pytest.approx(585 * scale, abs=.02) and panel['height'] == pytest.approx(336 * scale, abs=.02) for panel in positions)
             if chart_count > 1:
                 assert positions[1]['x'] == pytest.approx(positions[0]['x'] + 585 * scale, abs=.02)
@@ -2163,11 +2174,10 @@ def test_real_chart_templates_render_and_dedicated_settings_round_trip():
         response = client.get(path)
         assert response.status_code == 200, response.data
         assert b'CHARTS__CONFIG' not in response.data if path == '/settings' else b'data-chart-stream' in response.data
-        if path == '/latest':
-            assert b"this.style.opacity='1';" in response.data
-            assert b"latest-image-loader')?.classList.add('tw:hidden')" in response.data
-            assert b"addEventListener('load'," in response.data
-            assert b"document.getElementById('latest-image').onload" not in response.data
+        if path in ('/latest', '/canvas'):
+            assert b'id="latest-image-stage" data-live-screen' in response.data
+            assert b'js/live_frames.js' in response.data
+            assert b'js/latest_view.js' in response.data
     settings = chart_configuration({'CHARTS': {'CUSTOM': [], 'OVERLAY_IDS': ['temp'], 'VISIBLE_IDS': []}})
     assert client.post('/ajax/charts', json={'CHARTS__CONFIG': json.dumps(settings)}).status_code == 200
     assert b'"OVERLAY_IDS": ["temp"]' in client.get('/charts').data.replace(b'&#34;', b'"')

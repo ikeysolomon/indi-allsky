@@ -203,6 +203,7 @@ def test_processing_visibility_uses_hidden_groups_and_preserves_submission_value
         assert f"{function_name}();" in config
     assert "group_on_ready('CIRCULAR_DISPLAY__ENABLE'" not in config
     assert "group_on_change('CIRCULAR_DISPLAY__ENABLE'" not in config
+    assert "!$('#IMAGE_EXPORT_RAW').val()" in config
     assert "fields[key].input.parents('.tw\\\\:hidden').removeClass('tw:hidden');" in config
 
     for field in (

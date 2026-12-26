@@ -5,8 +5,10 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../../indi_allsky/flask/templates/config.html'), 'utf8');
-const script = source.slice(source.indexOf('function updateMoonCompositeControls()'),
-    source.indexOf('var group_fields_camera_sqm='));
+const start = source.indexOf('function updateMoonCompositeControls()');
+const end = source.indexOf('function updateCameraSqmVisibility()', start);
+assert.ok(start >= 0 && end > start);
+const script = source.slice(start, end);
 
 function controls(gain = '', camera = 'indi', checked = false) {
     const elements = new Map();

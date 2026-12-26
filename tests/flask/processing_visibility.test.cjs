@@ -43,11 +43,25 @@ function createPage(
                 value: '',
                 visible: true,
                 hiddenParents: [],
+                handlers: [],
+                attributes: {},
                 prop(name) {
                     return this[name];
                 },
                 val() {
                     return this.value;
+                },
+                on(event, handler) {
+                    this.handlers.push(handler);
+                    return this;
+                },
+                toggle(visible) {
+                    this.visible = visible;
+                    return this;
+                },
+                attr(name, value) {
+                    this.attributes[name] = value;
+                    return this;
                 },
                 parents(selector) {
                     assert.equal(selector, '.tw\\:hidden');
@@ -374,6 +388,38 @@ test('validation reveals a field in a hidden group', () => {
     });
 
     assert.equal(group.visible, true);
+});
+
+test('Milky Way controls and validation coexist after the toggle changes', () => {
+    const script = source.match(/<script>\s*([\s\S]*?)<\/script>/)[1]
+        .replace(/\{\{[\s\S]*?\}\}/g, 'null');
+    assert.doesNotThrow(() => new vm.Script(script));
+    const page = createPage();
+    const toggle = page.$('#IMAGE_STRETCH__MILKYWAY_ENABLE');
+    const settings = page.$('#milkyway-enhancement-settings');
+    const input = page.$('#IMAGE_DENOISE_STRENGTH');
+    const group = page.$('#denoise-strength-settings');
+    input.hiddenParents = [group];
+    const fields = { IMAGE_DENOISE_STRENGTH: { input } };
+    const start = source.indexOf('function updateMilkyWaySettingsVisibility()');
+    const end = source.indexOf("$('#form_config').on('submit'", start);
+    assert.ok(start >= 0 && end > start);
+    const context = vm.createContext({ $: page.$, fields });
+    vm.runInContext(source.slice(start, end), context);
+
+    assert.equal(settings.visible, false);
+    assert.equal(toggle.attributes['aria-expanded'], 'false');
+    toggle.checked = true;
+    toggle.handlers.forEach(handler => handler());
+    assert.equal(settings.visible, true);
+    assert.equal(toggle.attributes['aria-expanded'], 'true');
+    group.visible = false;
+    context.revealErroredFields({ IMAGE_DENOISE_STRENGTH: ['Invalid value'] });
+    assert.equal(group.visible, true);
+    assert.equal(settings.visible, true);
+    toggle.checked = false;
+    toggle.handlers.forEach(handler => handler());
+    assert.equal(settings.visible, false);
 });
 
 test('conditional processing settings survive simulated save and reload', () => {

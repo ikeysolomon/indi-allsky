@@ -247,6 +247,9 @@ const field_names = [
     'IMAGE_STRETCH__MODE2_SHADOWS',
     'IMAGE_STRETCH__MODE2_MIDTONES',
     'IMAGE_STRETCH__MODE2_HIGHLIGHTS',
+    'IMAGE_STRETCH__MILKYWAY_GAMMA',
+    'IMAGE_STRETCH__MILKYWAY_BAND_WIDTH',
+    'IMAGE_STRETCH__MILKYWAY_FEATHER',
     'IMAGE_STRETCH__MODE3_BLACK_CLIP',
     'IMAGE_STRETCH__MODE3_SHADOWS',
     'IMAGE_STRETCH__MODE3_MIDTONES',
@@ -732,6 +735,8 @@ const checkbox_field_names = [
     'IMAGE_STRETCH__SPLIT',
     'IMAGE_STRETCH__MOONMODE',
     'IMAGE_STRETCH__DAYTIME',
+    'IMAGE_STRETCH__MILKYWAY_ENABLE',
+    'IMAGE_STRETCH__MILKYWAY_MOONMODE',
     'KEOGRAM_LABEL',
     'REALTIME_KEOGRAM__LABEL',
     'LONGTERM_KEOGRAM__ENABLE',
@@ -900,6 +905,15 @@ checkbox_field_names.forEach(item => {
         'error' : $('#' + item + '-error'),
     };
 });
+
+function updateMilkyWaySettingsVisibility() {
+    const enabled = $('#IMAGE_STRETCH__MILKYWAY_ENABLE').prop('checked');
+    $('#milkyway-enhancement-settings').toggle(enabled);
+    $('#IMAGE_STRETCH__MILKYWAY_ENABLE').attr('aria-expanded', String(enabled));
+}
+
+$('#IMAGE_STRETCH__MILKYWAY_ENABLE').on('change', updateMilkyWaySettingsVisibility);
+updateMilkyWaySettingsVisibility();
 
 // Validation can fail for controls hidden by the current selections; reveal them
 // before focusing the first error so the user can see and correct the offending value.

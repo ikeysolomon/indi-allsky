@@ -727,6 +727,13 @@ class ImageWorker(Process):
         ##################################################
 
 
+        # The localized Milky Way blend belongs after global tonal/color
+        # processing, but before display-only masks, overlays, and scaling.
+        # Rotation, flips, and cropping above have already established the
+        # lens-solve pixel space used by this enhancement.
+        self.image_processor.milkyway_stretch()
+
+
         longterm_keogram_pixels = self.save_longterm_keogram_data(exp_date, camera_id)
 
 

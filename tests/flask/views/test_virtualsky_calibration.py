@@ -34,7 +34,7 @@ def camera_models():
 @pytest.mark.parametrize('enabled', [False, True])
 @pytest.mark.parametrize('binmode', [None, 1, 2, 4])
 @pytest.mark.parametrize('dimensions', [(3000, 2000), (None, None)])
-def test_solve_endpoint_uses_real_image_binning(endpoint, camera_models, tmp_path,
+def test_solve_endpoint_uses_real_image_binning(endpoint, camera_models, tmp_path, monkeypatch,
                                               enabled, binmode, dimensions):
     app, view, namespace, saved = endpoint
     Camera, Image = camera_models
@@ -68,7 +68,7 @@ def test_solve_endpoint_uses_real_image_binning(endpoint, camera_models, tmp_pat
         calls.append((args, kwargs))
         return {'success': True, 'calibration': saved_model() if enabled else None}
 
-    namespace['IndiAllSkyLensSolver'] = lambda config: SimpleNamespace(solve=solve)
+    monkeypatch.setattr('indi_allsky.lens_solver.IndiAllSkyLensSolver', lambda config: SimpleNamespace(solve=solve))
     with app.test_request_context(json=dict(VALUES, action='solve', camera_id=7,
             timestamp=1770000000, LATITUDE_OFFSET=0, CALIBRATION_ENABLED=enabled)):
         response = app.make_response(view.dispatch_request())

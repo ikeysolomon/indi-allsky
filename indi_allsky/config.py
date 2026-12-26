@@ -55,6 +55,8 @@ class IndiAllSkyConfigBase(object):
         "LENS_OFFSET_Y"     : 0,
         "LENS_ALTITUDE"     : 90.0,
         "LENS_AZIMUTH"      : 0.0,
+        # only ever flipped True by applySolvedValuesToConfig(), never by hand
+        "LENS_SOLVED"       : False,
         "CCD_CONFIG" : {
             "NIGHT" : {
                 "GAIN"    : 100.0,
@@ -219,6 +221,11 @@ class IndiAllSkyConfigBase(object):
             "SPLIT"             : False,
             "MOONMODE"          : False,
             "DAYTIME"           : False,
+            "MILKYWAY_ENABLE"   : False,
+            "MILKYWAY_MOONMODE" : False,
+            "MILKYWAY_GAMMA"    : 2.2,
+            "MILKYWAY_BAND_WIDTH": 10.0,
+            "MILKYWAY_FEATHER"  : 60.0,
         },
         "KEOGRAM_ANGLE"         : 0.0,
         "KEOGRAM_H_SCALE"       : 100,

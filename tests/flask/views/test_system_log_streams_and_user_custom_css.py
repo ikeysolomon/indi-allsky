@@ -147,17 +147,26 @@ def test_log_download_views_error_and_seek_branches(flask_app, system_db, tmp_pa
                 # 1. Non-existent log file
                 with patch("pathlib.Path.exists", return_value=False):
                     res = client.get(ep)
-                    assert res.status_code == 200
-                    assert b"Log file does not exist" in res.data
+                    if ep == "/indi-allsky/log/download":
+                        assert res.status_code == 404
+                    else:
+                        assert res.status_code == 200
+                        assert b"Log file does not exist" in res.data
 
                 # 2. Empty log file (0 bytes)
                 with patch("pathlib.Path.exists", return_value=True):
                     mock_stat = MagicMock()
                     mock_stat.st_size = 0
                     with patch("pathlib.Path.stat", return_value=mock_stat):
-                        res = client.get(ep)
-                        assert res.status_code == 200
-                        assert b"Log file is empty" in res.data
+                        if ep == "/indi-allsky/log/download":
+                            with patch("io.open", return_value=io.BytesIO(b"")):
+                                res = client.get(ep)
+                            assert res.status_code == 200
+                            assert res.mimetype == "application/octet-stream"
+                        else:
+                            res = client.get(ep)
+                            assert res.status_code == 200
+                            assert b"Log file is empty" in res.data
 
                 # 3. PermissionError when opening file
                 with patch("pathlib.Path.exists", return_value=True):
@@ -166,8 +175,11 @@ def test_log_download_views_error_and_seek_branches(flask_app, system_db, tmp_pa
                     with patch("pathlib.Path.stat", return_value=mock_stat):
                         with patch("io.open", side_effect=PermissionError("Permission denied")):
                             res = client.get(ep)
-                            assert res.status_code == 200
-                            assert b"PermissionError" in res.data
+                            if ep == "/indi-allsky/log/download":
+                                assert res.status_code == 403
+                            else:
+                                assert res.status_code == 200
+                                assert b"PermissionError" in res.data
 
                 # 4. Successful download with log_file_size > read_bytes seeking
                 fake_log_data = b"X" * 10000

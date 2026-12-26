@@ -314,8 +314,33 @@ class IndiClient(PyIndi.BaseClient):
         return self._indi_allsky_camera_name
 
 
+    @staticmethod
+    def _moonCompositeConfigSignature(config):
+        moon = config.get('MOON_COMPOSITE', {})
+        moon_mode = config.get('CCD_CONFIG', {}).get('MOONMODE', {})
+        return (
+            bool(moon.get('ENABLE')),
+            float(moon.get('EXPOSURE', 0.001)),
+            moon_mode.get('GAIN'),
+            moon_mode.get('BINNING'),
+        )
+
+
     def updateConfig(self, new_config):
-        self.config = new_config
+        with self._moon_composite_lock:
+            capture = self._moon_capture
+            if (
+                capture is not None and capture.long_request is not None
+                and capture.status in ('prepared', 'waiting', 'received')
+                and capture.config_signature is not None
+                and capture.config_signature != self._moonCompositeConfigSignature(new_config)
+            ):
+                logger.warning(
+                    'Moon bracket %d cancelled because Moon composite settings changed during capture',
+                    capture.id,
+                )
+                self.clearMoonComposite()
+            self.config = new_config
 
 
     def newDevice(self, d):
@@ -578,6 +603,7 @@ class IndiClient(PyIndi.BaseClient):
             self._moon_capture = MoonCapture(
                 self._moon_capture_id, long_request=(exposure, gain, binning), phase='long',
                 short_exposure=self.config.get('MOON_COMPOSITE', {}).get('EXPOSURE', 0.001),
+                config_signature=self._moonCompositeConfigSignature(self.config),
             )
 
 

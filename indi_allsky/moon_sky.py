@@ -19,6 +19,11 @@ from .maskProcessing import MaskProcessor
 
 logger = logging.getLogger('indi_allsky')
 
+# Reuse the lunar limb sampling grid across frames; search_region runs repeatedly.
+_MOON_LIMB_ANGLES = numpy.linspace(0, 2 * math.pi, 256, endpoint=False)
+_MOON_LIMB_COS = numpy.cos(_MOON_LIMB_ANGLES)
+_MOON_LIMB_SIN = numpy.sin(_MOON_LIMB_ANGLES)
+
 
 def alignment_values(config):
     sky = config.get('VIRTUALSKY', {})
@@ -251,9 +256,8 @@ class MoonSkyGuide:
         # the major axis and underestimate the conservative sensor radius.
         # 256 samples keep the maximum-radius discretisation error negligible
         # for the Moon's small angular diameter, including near the fisheye rim.
-        limb_angles = numpy.linspace(0, 2 * math.pi, 256, endpoint=False)
-        limb_vectors = (numpy.cos(limb_angles)[:, None] * tangent
-                        + numpy.sin(limb_angles)[:, None] * across)
+        limb_vectors = (_MOON_LIMB_COS[:, None] * tangent
+                        + _MOON_LIMB_SIN[:, None] * across)
         limb_rays = (direction * math.cos(angular_radius)
                      + limb_vectors * math.sin(angular_radius))
         rays = numpy.vstack([direction, limb_rays])

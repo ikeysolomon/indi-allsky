@@ -225,10 +225,15 @@ class MoonSkyGuide:
         tangent = numpy.cross(direction, axis)
         tangent /= numpy.linalg.norm(tangent)
         across = numpy.cross(direction, tangent)
-        rays = numpy.vstack([direction, *(
-            direction * math.cos(angular_radius) + vector * math.sin(angular_radius)
-            for vector in (tangent, -tangent, across, -across)
-        )])
+        # Sample the full small-circle limb, not just four tangent axes.
+        # Off-axis fisheye projection is anisotropic; four samples can miss
+        # the major axis and underestimate the conservative sensor radius.
+        limb_angles = numpy.linspace(0, 2 * math.pi, 64, endpoint=False)
+        limb_vectors = (numpy.cos(limb_angles)[:, None] * tangent
+                        + numpy.sin(limb_angles)[:, None] * across)
+        limb_rays = (direction * math.cos(angular_radius)
+                     + limb_vectors * math.sin(angular_radius))
+        rays = numpy.vstack([direction, limb_rays])
         altitudes = numpy.arctan2(rays[:, 2], numpy.hypot(rays[:, 0], rays[:, 1]))
         azimuths = numpy.arctan2(rays[:, 0], rays[:, 1])
         x, y = projectToPixels(

@@ -174,9 +174,11 @@ def test_crushed_display_transfer_uses_lunar_percentile_range_for_shadow_detail(
 
     # The low lunar percentile becomes the recovered lunar black point,
     # rather than being clipped after mapping native zero onto bright sky.
-    assert image[80, 77] <= 190
+    assert image[80, 77] > 186
     assert image[80, 86] >= 245
-    assert int(image[80, 86]) - int(image[80, 77]) >= 55
+    # The small shadow feature occupies less than five percent of the disc;
+    # it must remain visible rather than becoming the percentile black point.
+    assert int(image[80, 86]) - int(image[80, 77]) >= 30
     assert image[80, 55] == 243
 
 

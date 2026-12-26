@@ -455,23 +455,15 @@ def _moon_display(patch, display_patch, detail_patch, target, mask, selected, fo
     source = source.astype(numpy.float32)
     source -= numpy.median(source[ring], axis=0).astype(numpy.float32)
     source_peak = source.max(axis=2) if source.ndim == 3 else source
-    # Map the useful lunar signal range, not zero-to-white. A short exposure
-    # can have a substantial black pedestal (dark current, bias and sky
-    # background); mapping zero to the display floor clips the lower lunar
-    # tones when the reconstructed sky is bright. Percentile anchors retain
-    # those shadows while rejecting isolated hot pixels and clipped outliers.
-    source_low, source_high = (
-        float(value) for value in numpy.percentile(source_peak[selected], (5, 99))
-    )
-    source_span = source_high - source_low
-    if not math.isfinite(source_span) or source_span <= 0:
+    # The surrounding ring has already been subtracted channel-by-channel,
+    # so zero is the measured sky pedestal. Do not use a lunar percentile as
+    # the black point: small but real shadow features can occupy less than 5%
+    # of the disc and would be clipped entirely.
+    source_high = float(numpy.percentile(source_peak[selected], 99))
+    if not math.isfinite(source_high) or source_high <= 0:
         raise ValueError('Short Moon has no usable contrast above its background')
     background = _sky_background(target, ring)
-    if lost_detail:
-        normalized = numpy.clip((source - source_low) / source_span, 0, 1)
-    else:
-        # A usable display transfer already has the intended tonal curve.
-        normalized = numpy.clip(source / source_high, 0, 1)
+    normalized = numpy.clip(source / source_high, 0, 1)
     display_white = 250 if lost_detail else float(numpy.percentile(display_peak[selected], 99))
     lunar_black = background
     if lost_detail:

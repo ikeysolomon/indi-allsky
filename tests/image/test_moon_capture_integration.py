@@ -117,6 +117,10 @@ def runtime(monkeypatch, tmp_path):
                                   shared.gain, shared.binning, shared.night)
         clients.append(client)
         client.gain, client.binning, client.camera_id = 75, 1, 7
+        # The lightweight PyIndi test double does not provide these transport
+        # accessors, but serverDisconnected logs them before marking state.
+        client.getHost = lambda: 'localhost'
+        client.getPort = lambda: 7624
         client.ccd_device = SimpleNamespace(getDeviceName=lambda: 'test-camera')
         client._indi_allsky_camera_name = 'test-camera'
         client.disableCcdCooler = mock.Mock()

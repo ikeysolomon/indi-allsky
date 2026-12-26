@@ -90,7 +90,10 @@ def test_stream_log_view_base_unit_matching_and_generator(flask_app, system_db):
                     finally:
                         gen.close()
                         resp.close()
-                    mock_reader_syslog.add_match.assert_called_with(SYSLOG_FACILITY="22")
+                    mock_reader_syslog.add_match.assert_any_call(SYSLOG_FACILITY="22")
+                    mock_reader_syslog.add_match.assert_any_call(_SYSTEMD_USER_UNIT=app.config["ALLSKY_SERVICE_NAME"])
+                    mock_reader_syslog.add_match.assert_any_call(_SYSTEMD_UNIT=app.config["ALLSKY_SERVICE_NAME"])
+                    assert mock_reader_syslog.add_disjunction.call_count == 2
 
     # 3. Test unit_name branch
     mock_reader_unit = MagicMock()

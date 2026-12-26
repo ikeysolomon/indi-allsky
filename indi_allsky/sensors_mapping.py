@@ -35,6 +35,7 @@ TYPE_UNIT_MAP = {
     constants.SENSOR_LIGHT_LUX: "lx",
     constants.SENSOR_FAN_SPEED: "rpm",
     constants.SENSOR_PERCENTAGE: "%",
+    constants.SENSOR_DIRECTION_AZIMUTH: "°",
 }
 
 TEMP_DISPLAY_UNIT_MAP: Dict[str, str] = {
@@ -65,6 +66,7 @@ TYPE_DEVICE_CLASS_MAP = {
     constants.SENSOR_WIND_SPEED: "wind_speed",
     constants.SENSOR_PRECIPITATION: "precipitation",
     constants.SENSOR_LIGHT_LUX: "illuminance",
+    constants.SENSOR_DIRECTION_AZIMUTH: "wind_direction",
 }
 
 
@@ -87,6 +89,7 @@ def resolve_type_unit_map(config: Dict[str, Any] = None) -> Dict[str, str]:
         constants.SENSOR_RELATIVE_HUMIDITY: "%",
         constants.SENSOR_ATMOSPHERIC_PRESSURE: PRESSURE_DISPLAY_UNIT_MAP.get(pressure_display, "hPa"),
         constants.SENSOR_WIND_SPEED: WINDSPEED_DISPLAY_UNIT_MAP.get(windspeed_display, "m/s"),
+        constants.SENSOR_DIRECTION_AZIMUTH: "°",
         constants.SENSOR_PRECIPITATION: "in" if temp_display == "f" else "mm",
         constants.SENSOR_LIGHT_LUX: "lx",
         constants.SENSOR_FAN_SPEED: "rpm",
@@ -165,13 +168,20 @@ def format_named_sensors(sensor_temp: List[float], sensor_user: List[float], con
     slot_map = build_slot_label_map(config)
     named_sensors: Dict[str, Any] = {}
 
+    # 0 degrees is due north, so keep it when a direction sensor is configured
+    has_direction_sensor = any(
+        meta["device_class"] == "wind_direction" and meta["key"].startswith("sensor_")
+        for meta in slot_map.values()
+    )
+
     for idx, val in enumerate(sensor_user):
         if idx in slot_map:
             meta = slot_map[idx]
+            is_direction = has_direction_sensor and meta["device_class"] == "wind_direction"
             # Configured user sensor slots (>= 10) are only added to slot_map when
             # explicitly configured, so always expose them even when their value is 0.0
             # (e.g. idle AS3935 lightning counts, 0 wind/rain/lux, or 0.0 C readings).
-            if val != 0.0 or idx in (0, 1, 4) or idx >= 10:
+            if val != 0.0 or idx in (0, 1, 4) or idx >= 10 or is_direction:
                 named_sensors[meta["key"]] = {
                     "name": meta["name"],
                     "value": round(val, 2) if isinstance(val, float) else val,

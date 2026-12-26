@@ -14,6 +14,7 @@ from pprint import pformat  # noqa: F401
 import ephem
 
 from .. import constants
+from ..wind_direction import format_wind_direction
 from .. import asi676mc
 
 from flask import request
@@ -813,10 +814,7 @@ class BaseView(View):
                 data['fan_status'] = 'Off'
 
 
-            try:
-                data['wind_dir'] = self.cardinal_directions[round(data['sensor_user_6'] / (360 / (len(self.cardinal_directions) - 1)))]
-            except IndexError:
-                data['wind_dir'] = 'Error'
+            data['wind_dir'] = format_wind_direction(data['sensor_user_6'])
 
 
             try:

@@ -21,6 +21,7 @@ import logging
 import ephem
 
 from . import constants
+from .wind_direction import format_wind_direction
 from . import asi676mc
 
 from . import stretch as stretch_classes
@@ -3338,11 +3339,11 @@ class ImageProcessor(object):
 
 
         # wind direction
-        try:
-            label_data['wind_dir'] = self.cardinal_directions[round(self.sensors_user_av[constants.SENSOR_USER_WIND_DIR] / (360 / (len(self.cardinal_directions) - 1)))]
-        except IndexError:
+        label_data['wind_dir'] = format_wind_direction(
+            self.sensors_user_av[constants.SENSOR_USER_WIND_DIR]
+        )
+        if label_data['wind_dir'] == 'Error':
             logger.error('Unable to calculate wind direction')
-            label_data['wind_dir'] = 'Error'
 
 
         label_data['custom_1'] = str(custom_hook_data.get('custom_1', ''))

@@ -810,3 +810,32 @@ Returns 7 values
 * `sine wave (20-50)`
 * `20`
 * `30`
+
+### MISOL MS-WH-SP-WD Wind Vane (ADS1115)
+
+This sensor uses the [misol-wind-vane-ads1115](https://github.com/ikeysolomon/misol-wind-vane-ads1115)
+package, installed with the GPIO requirements.
+
+**Compatibility:** this sensor requires Python 3.11 or later. Indi-AllSky itself
+supports Python 3.9 and later, but on 3.9 and 3.10 the package is skipped at
+install time and the sensor cannot be used. Other sensors are not affected.
+
+Select **MISOL MS-WH-SP-WD - ADS1115** in any sensor slot.
+
+Selecting it fills in the usual values below. Check them before saving.
+
+* **I2C address**: the ADS1115 address, `0x48`
+* **Pin/Port 1**: vane input, `A0`-`A3` (or `P0`-`P3`), filled in as `A0`
+* **Pin/Port 2**: supply-sense jumper, filled in as `A1`. Clear it if the jumper is not fitted
+
+The sensor reads the calibration written by `misol-vane setup`, and settings
+saved in that file replace the ones above. A changed file is reloaded
+automatically. Without a file, the uncalibrated nominal table is used and
+headings may be rotated.
+
+The default file is `~/.config/misol-vane/calibration.json`. If indi-allsky and
+`misol-vane` run as different users, set `MISOL_VANE_CALIBRATION` to the same
+path for both.
+
+The heading is available through the `{wind_dir}` image label variable, which
+shows `Error` after a fault or failed read.

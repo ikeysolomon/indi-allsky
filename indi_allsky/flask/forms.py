@@ -4285,6 +4285,9 @@ class IndiAllskyConfigForm(FlaskForm):
         'Rain Sensors' : (
             ('blinka_rain_sensor_fc37', 'FC-37 Rain Sensor - digital (1 slot)'),
         ),
+        'Wind Direction Sensors' : (
+            ('blinka_wind_direction_sensor_misol_ads1115', 'MISOL MS-WH-SP-WD - ADS1115 (1 slot)'),
+        ),
         'Remote' : (
             ('mqtt_broker_sensor', 'MQTT Broker Sensor - (10 slots)'),
         ),
@@ -6239,7 +6242,29 @@ class IndiAllskyConfigForm(FlaskForm):
                 continue
 
             c_name = classname_field.data
-            if c_name.startswith('blinka_'):
+            if c_name == 'blinka_wind_direction_sensor_misol_ads1115':
+                # pins are ADS1115 inputs, not board pins
+                from ..devices.sensors.windDirectionSensorMisolAds1115 import _parse_ads1115_channel
+
+                channels = []
+                for pin_field, default in ((pin_1_field, 0), (pin_2_field, None)):
+                    try:
+                        channels.append(_parse_ads1115_channel(pin_field.data, default))
+                    except ValueError:
+                        pin_field.errors.append('PIN must be blank, A0-A3 or P0-P3')
+                        result = False
+
+                if len(channels) == 2 and channels[0] == channels[1]:
+                    pin_2_field.errors.append('Vane and supply-sense inputs must use different ADS1115 channels (a blank vane input is A0)')
+                    result = False
+
+                try:
+                    import misol_vane.integration  # noqa: F401
+                except ImportError:
+                    classname_field.errors.append('misol-wind-vane python module not installed (requires Python 3.11+)')
+                    result = False
+
+            elif c_name.startswith('blinka_'):
                 is_pin_required = (
                     c_name.endswith('_spi')
                     or any(c_name.startswith(p) for p in pin_requiring_blinka_prefixes)

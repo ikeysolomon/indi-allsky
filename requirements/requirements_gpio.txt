@@ -19,6 +19,7 @@ adafruit-circuitpython-tsl2561
 adafruit-circuitpython-veml7700
 adafruit-circuitpython-bh1750
 adafruit-circuitpython-ads1x15
+misol-wind-vane @ git+https://github.com/ikeysolomon/misol-wind-vane-ads1115@19693e01955b0d69e42fec03ddb1d003ac000560 ; python_version >= "3.11"
 adafruit-circuitpython-si1145
 adafruit-circuitpython-ltr390
 adafruit-circuitpython-htu21d

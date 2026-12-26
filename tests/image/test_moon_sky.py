@@ -703,3 +703,76 @@ def test_worker_alignment_is_gated_outside_enabled_night_capture():
     worker.config['FOCUS_MODE'] = False
     worker.config['MOON_COMPOSITE']['ENABLE'] = False
     assert worker.moon_sky_guide() is None
+
+
+@pytest.mark.parametrize('bad_record', [
+    {'source': 'automatic', 'latitude': None, 'longitude': -75.4},
+    {'source': 'automatic', 'latitude': 40.1},
+    {'source': 'automatic', 'latitude': 40.1, 'longitude': -75.4, 'sensor_shape': [240]},
+    {'source': 'automatic', 'latitude': 40.1, 'longitude': -75.4, 'sensor_shape': [240, 320],
+     'binning': 0},
+])
+def test_malformed_saved_alignment_is_rejected_without_leaking_exceptions(bad_record):
+    cfg, ref = config(), reference()
+    record = {
+        'pipeline': pipelineSignature(cfg),
+        'geometry': alignment_values_for_test(cfg),
+        'camera_uuid': ref.camera_uuid,
+        'source': 'automatic',
+        'latitude': 40.1,
+        'longitude': -75.4,
+    }
+    record.update(bad_record)
+    cfg['VIRTUALSKY']['ALIGNMENT'] = record
+    assert not MoonSkyGuide(cfg).is_aligned(ref, 40.1, -75.4)
+
+
+def alignment_values_for_test(cfg):
+    return moon_sky.alignment_values(cfg)
+
+
+def test_predicted_lunar_limb_must_fit_inside_sensor(monkeypatch):
+    cfg, ref = config(), reference((3600, 3600))
+    cfg['VIRTUALSKY'].update(IMAGE_CIRCLE_DIAMETER=3000, OFFSET_X=1788)
+    manual(cfg)
+    monkeypatch.setattr(
+        moon_sky.ephem, 'Moon',
+        lambda obs: SimpleNamespace(alt=math.pi / 2, az=0, size=1800),
+    )
+    with pytest.raises(ValueError, match='limb extends beyond'):
+        MoonSkyGuide(cfg).search_region(
+            {'exposure': 0.001, 'exp_time': ref.exp_date.timestamp()}, ref, {}, 40.1, -75.4, 0,
+        )
+
+
+def test_prediction_rejects_invalid_saved_binning_before_geometry_use():
+    cfg, ref = config(), reference()
+    manual(cfg)
+    cfg['VIRTUALSKY']['ALIGNMENT'] = {
+        'source': 'manual', 'pipeline': pipelineSignature(cfg),
+        'camera_uuid': ref.camera_uuid, 'sensor_shape': [240, 320],
+        'binning': 0,
+    }
+    with pytest.raises(ValueError, match='unavailable or stale'):
+        MoonSkyGuide(cfg).search_region(
+            {'exposure': 0.001, 'exp_time': ref.exp_date.timestamp()}, ref, {}, 40.1, -75.4, 0,
+        )
+
+
+@pytest.mark.parametrize('curvature', [-0.25, 0.0, 0.25])
+def test_projection_curvature_changes_off_axis_radius_symmetrically(monkeypatch, curvature):
+    from indi_allsky.lens_solver.projection import projectToPixels
+
+    alt = numpy.radians(numpy.array([65.0, 65.0]))
+    az = numpy.radians(numpy.array([0.0, 90.0]))
+    base = [0, 0, 0, 3000, 0, 0]
+    x, y = projectToPixels(alt, az, base + [curvature], 3600, 3600)
+    radii = numpy.hypot(x - 1800, y - 1800)
+    theta = math.pi / 2 - alt[0]
+    equisolid = 1500 * math.sin(theta / 2) / math.sin(math.pi / 4)
+    if curvature == 0:
+        numpy.testing.assert_allclose(radii, [equisolid, equisolid], atol=1e-9)
+    else:
+        assert numpy.all(numpy.isfinite(radii))
+        assert radii[0] == pytest.approx(radii[1], abs=1e-9)
+        assert radii[0] != pytest.approx(equisolid, abs=1e-3)

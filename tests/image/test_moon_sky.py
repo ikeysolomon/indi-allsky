@@ -449,17 +449,18 @@ def dense_projected_limb(altitude, azimuth, angular_radius, params, width, heigh
 
 @pytest.mark.parametrize('altitude', [85.0, 60.0, 35.0, 15.0])
 @pytest.mark.parametrize('radial_distortion', [-0.25, 0.0, 0.35])
+@pytest.mark.parametrize('diameter_arcsec', [1760, 1800, 2040])
 def test_predicted_moon_radius_encloses_dense_limb_across_fisheye(
-        monkeypatch, altitude, radial_distortion):
+        monkeypatch, altitude, radial_distortion, diameter_arcsec):
     cfg, ref = config(), reference((3600, 3600))
     cfg['VIRTUALSKY'].update(IMAGE_CIRCLE_DIAMETER=3000, RADIAL_DISTORTION=radial_distortion)
     manual(cfg)
     azimuth = math.radians(37.0)
     altitude_rad = math.radians(altitude)
-    angular_radius = math.radians(1800 / 3600 / 2)
+    angular_radius = math.radians(diameter_arcsec / 3600 / 2)
     monkeypatch.setattr(
         moon_sky.ephem, 'Moon',
-        lambda obs: SimpleNamespace(alt=altitude_rad, az=azimuth, size=1800),
+        lambda obs: SimpleNamespace(alt=altitude_rad, az=azimuth, size=diameter_arcsec),
     )
     guide = MoonSkyGuide(cfg)
     guide.search_region(
@@ -532,6 +533,43 @@ def test_empirical_distortion_keeps_predicted_radius_conservative_off_axis(monke
     reference_radius = numpy.linalg.norm(limb - centre, axis=1).max()
     assert guide.expected_radius == pytest.approx(reference_radius, abs=0.04)
     assert guide.expected_radius >= reference_radius - 0.04
+
+
+def test_tilted_lens_geometry_projects_lunar_centre_and_limb(monkeypatch):
+    from indi_allsky.lens_solver.projection import projectToPixels
+
+    cfg, ref = config(), reference((3600, 3600))
+    cfg['VIRTUALSKY'].update(
+        IMAGE_CIRCLE_DIAMETER=3000, POINTING_AZIMUTH=115.0,
+    )
+    cfg['LENS_ALTITUDE'] = 78.0
+    manual(cfg)
+    altitude, azimuth = math.radians(58), math.radians(82)
+    angular_radius = math.radians(1900 / 3600 / 2)
+    monkeypatch.setattr(
+        moon_sky.ephem, 'Moon',
+        lambda obs: SimpleNamespace(alt=altitude, az=azimuth, size=1900),
+    )
+    guide = MoonSkyGuide(cfg)
+    guide.search_region(
+        {'exposure': 0.001, 'exp_time': ref.exp_date.timestamp()}, ref, {}, 40.1, -75.4, 0,
+    )
+    values = moon_sky.alignment_values(cfg)
+    params = [values[key] for key in (
+        'AZIMUTH_ANGLE', 'LATITUDE_OFFSET', 'LONGITUDE_OFFSET',
+        'IMAGE_CIRCLE_DIAMETER', 'OFFSET_X', 'OFFSET_Y', 'RADIAL_DISTORTION',
+    )]
+    centre = numpy.array(projectToPixels(
+        altitude, azimuth, params, 3600, 3600,
+        lens_altitude=values['LENS_ALTITUDE'], pointing_azimuth=values['POINTING_AZIMUTH'],
+    ))
+    limb = dense_projected_limb(
+        altitude, azimuth, angular_radius, params, 3600, 3600,
+        lens_altitude=values['LENS_ALTITUDE'], pointing_azimuth=values['POINTING_AZIMUTH'],
+    )
+    reference_radius = numpy.linalg.norm(limb - centre, axis=1).max()
+    assert guide.expected_position == pytest.approx(centre, abs=0.02)
+    assert guide.expected_radius == pytest.approx(reference_radius, abs=0.03)
 
 
 def test_moon_radius_is_transformed_back_to_sensor_coordinates(monkeypatch):

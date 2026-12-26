@@ -467,7 +467,11 @@ def _moon_display(patch, display_patch, detail_patch, target, mask, selected, fo
     if not math.isfinite(source_span) or source_span <= 0:
         raise ValueError('Short Moon has no usable contrast above its background')
     background = _sky_background(target, ring)
-    normalized = numpy.clip((source - source_low) / source_span, 0, 1)
+    if lost_detail:
+        normalized = numpy.clip((source - source_low) / source_span, 0, 1)
+    else:
+        # A usable display transfer already has the intended tonal curve.
+        normalized = numpy.clip(source / source_high, 0, 1)
     display_white = 250 if lost_detail else float(numpy.percentile(display_peak[selected], 99))
     lunar_black = background
     if lost_detail:

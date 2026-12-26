@@ -24,7 +24,10 @@ def test_stream_log_view_base_unit_matching_and_generator(flask_app, system_db):
     # 1. Test user_unit_name branch and generator yielding logs and keep-alive
     mock_reader = MagicMock()
     mock_reader.process.return_value = 1  # journal.APPEND
-    mock_reader.__iter__.return_value = [{"MESSAGE": "Test log entry line 1"}]
+    mock_reader.__iter__.side_effect = [
+        iter([{"MESSAGE": "Test log entry line 1"}]),
+        iter([]),
+    ]
 
     mock_poller = MagicMock()
     mock_poller.poll.side_effect = [[(1, 1)], []]

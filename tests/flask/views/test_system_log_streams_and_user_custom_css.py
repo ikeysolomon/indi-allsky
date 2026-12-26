@@ -24,7 +24,10 @@ def test_stream_log_view_base_unit_matching_and_generator(flask_app, system_db):
     # 1. Test user_unit_name branch and generator yielding logs and keep-alive
     mock_reader = MagicMock()
     mock_reader.process.return_value = 1  # journal.APPEND
-    mock_reader.__iter__.return_value = [{"MESSAGE": "Test log entry line 1"}]
+    mock_reader.__iter__.side_effect = [
+        iter([{"MESSAGE": "Test log entry line 1"}]),
+        iter([]),
+    ]
 
     mock_poller = MagicMock()
     mock_poller.poll.side_effect = [[(1, 1)], []]
@@ -87,7 +90,10 @@ def test_stream_log_view_base_unit_matching_and_generator(flask_app, system_db):
                     finally:
                         gen.close()
                         resp.close()
-                    mock_reader_syslog.add_match.assert_called_with(SYSLOG_FACILITY="22")
+                    mock_reader_syslog.add_match.assert_any_call(SYSLOG_FACILITY="22")
+                    mock_reader_syslog.add_match.assert_any_call(_SYSTEMD_USER_UNIT=flask_app.config["ALLSKY_SERVICE_NAME"])
+                    mock_reader_syslog.add_match.assert_any_call(_SYSTEMD_UNIT=flask_app.config["ALLSKY_SERVICE_NAME"])
+                    assert mock_reader_syslog.add_disjunction.call_count == 2
 
     # 3. Test unit_name branch
     mock_reader_unit = MagicMock()
@@ -144,17 +150,26 @@ def test_log_download_views_error_and_seek_branches(flask_app, system_db, tmp_pa
                 # 1. Non-existent log file
                 with patch("pathlib.Path.exists", return_value=False):
                     res = client.get(ep)
-                    assert res.status_code == 200
-                    assert b"Log file does not exist" in res.data
+                    if ep == "/indi-allsky/log/download":
+                        assert res.status_code == 404
+                    else:
+                        assert res.status_code == 200
+                        assert b"Log file does not exist" in res.data
 
                 # 2. Empty log file (0 bytes)
                 with patch("pathlib.Path.exists", return_value=True):
                     mock_stat = MagicMock()
                     mock_stat.st_size = 0
                     with patch("pathlib.Path.stat", return_value=mock_stat):
-                        res = client.get(ep)
-                        assert res.status_code == 200
-                        assert b"Log file is empty" in res.data
+                        if ep == "/indi-allsky/log/download":
+                            with patch("io.open", return_value=io.BytesIO(b"")):
+                                res = client.get(ep)
+                            assert res.status_code == 200
+                            assert res.mimetype == "application/octet-stream"
+                        else:
+                            res = client.get(ep)
+                            assert res.status_code == 200
+                            assert b"Log file is empty" in res.data
 
                 # 3. PermissionError when opening file
                 with patch("pathlib.Path.exists", return_value=True):
@@ -163,8 +178,11 @@ def test_log_download_views_error_and_seek_branches(flask_app, system_db, tmp_pa
                     with patch("pathlib.Path.stat", return_value=mock_stat):
                         with patch("io.open", side_effect=PermissionError("Permission denied")):
                             res = client.get(ep)
-                            assert res.status_code == 200
-                            assert b"PermissionError" in res.data
+                            if ep == "/indi-allsky/log/download":
+                                assert res.status_code == 403
+                            else:
+                                assert res.status_code == 200
+                                assert b"PermissionError" in res.data
 
                 # 4. Successful download with log_file_size > read_bytes seeking
                 fake_log_data = b"X" * 10000

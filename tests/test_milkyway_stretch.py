@@ -689,3 +689,40 @@ def test_milkyway_stretch_processes_bundled_real_sky_image():
     outside = ((xx - image.shape[1] / 2.0) ** 2
                + (yy - image.shape[0] / 2.0) ** 2 > (1700.0 / 2.0) ** 2)
     assert numpy.array_equal(result[outside], image[outside])
+
+
+def test_real_sky_quality_controls_have_measurable_local_effects():
+    # Use the bundled astronomical frame to guard perceptual behaviour, not
+    # just that the processing function returns a different array. These
+    # are relative assertions so harmless codec/OpenCV rounding changes do
+    # not make the test depend on a brittle pixel-perfect reference image.
+    image_path = (Path(__file__).resolve().parents[1] / 'examples'
+                  / 'DENOISE PR TEST ENVIRONMENT' / 'milkyway_noisy_test.jpg')
+    image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
+    assert image is not None, 'bundled Milky Way test image could not be loaded'
+
+    def render(**settings):
+        config = _config()
+        config['IMAGE_STRETCH'].update(settings)
+        return IndiAllskyMilkyWayStretch(config).apply(
+            image, -27.0, 153.0, 1767225600.0)
+
+    baseline = render()
+    stronger_gamma = render(MILKYWAY_GAMMA=3.0)
+    wider_band = render(MILKYWAY_BAND_WIDTH=20.0)
+    softer_falloff = render(MILKYWAY_FEATHER=120.0)
+
+    # Increasing gamma must produce a measurable additional lift on the
+    # same projected band, rather than silently having no visual effect.
+    assert stronger_gamma.astype(numpy.float32).mean() > baseline.astype(numpy.float32).mean()
+
+    # A wider band and a longer feather should affect more sky pixels. Count
+    # pixels with any visible change, avoiding dependence on exact values.
+    changed = lambda output: numpy.count_nonzero(numpy.any(output != image, axis=2))
+    assert changed(wider_band) > changed(baseline)
+    assert changed(softer_falloff) > changed(baseline)
+
+    # The enhancement remains local: most of the real frame must be
+    # unchanged, preventing a regression to a global stretch.
+    changed_mask = numpy.any(baseline != image, axis=2)
+    assert changed_mask.sum() < image.shape[0] * image.shape[1] * 0.5

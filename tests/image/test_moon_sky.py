@@ -515,11 +515,10 @@ def test_empirical_distortion_keeps_predicted_radius_conservative_off_axis(monke
     assert moon_sky.validateCalibration(model)
     cfg['VIRTUALSKY']['CALIBRATION'] = model
     altitude, azimuth = math.radians(25), math.radians(125)
-    moon_size = 1800 if current_binning == 1 else 2200
-    angular_radius = math.radians(moon_size / 3600 / 2)
+    angular_radius = math.radians(1800 / 3600 / 2)
     monkeypatch.setattr(
         moon_sky.ephem, 'Moon',
-        lambda obs: SimpleNamespace(alt=altitude, az=azimuth, size=moon_size),
+        lambda obs: SimpleNamespace(alt=altitude, az=azimuth, size=1800),
     )
     guide = MoonSkyGuide(cfg)
     guide.search_region(
@@ -592,10 +591,11 @@ def test_moon_radius_is_transformed_back_to_sensor_coordinates(monkeypatch, curr
     )
     ref = reference((1800 // current_binning, 1800 // current_binning), binning=current_binning)
     altitude, azimuth = math.radians(48), math.radians(22)
-    angular_radius = math.radians(1800 / 3600 / 2)
+    moon_size = 1800 if current_binning == 1 else 2200
+    angular_radius = math.radians(moon_size / 3600 / 2)
     monkeypatch.setattr(
         moon_sky.ephem, 'Moon',
-        lambda obs: SimpleNamespace(alt=altitude, az=azimuth, size=1800),
+        lambda obs: SimpleNamespace(alt=altitude, az=azimuth, size=moon_size),
     )
     guide = MoonSkyGuide(cfg)
     guide.search_region(

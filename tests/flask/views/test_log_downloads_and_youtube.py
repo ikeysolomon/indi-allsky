@@ -14,7 +14,7 @@ def test_log_download_endpoints(flask_app, system_db):
 
         # 1. Main log download - file missing
         res_missing = client.get("/indi-allsky/log/download")
-        assert res_missing.status_code == 200
+        assert res_missing.status_code == 404
         assert b"does not exist" in res_missing.data
 
         # 2. Main log download - file exists

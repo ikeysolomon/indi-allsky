@@ -502,9 +502,9 @@ def blend(image, patch, roi, display_patch=None, expected=None, expected_radius=
     if area < 16:
         logger.warning('Moon too small to resolve surface detail; keeping the normal image')
         return False
-    dilation = min(3, max(1, round(radius * 0.02)))
-    feather = min(4, max(1, round(radius * 0.04)))
-    padding = max(4, dilation + feather + 1)
+    # Keep the lunar silhouette crisp. Only the larger long-frame bloom
+    # footprint receives an outward feather below.
+    padding = 4
     if x < padding or y < padding or right > gray.shape[1] - padding or bottom > gray.shape[0] - padding:
         logger.warning('Moon composite skipped: target touches ROI edge')
         return False
@@ -541,8 +541,9 @@ def blend(image, patch, roi, display_patch=None, expected=None, expected_radius=
             replacement_mask is not None and numpy.any((replacement_mask != 0) & ~selected), radius,
         )
 
-    lunar_mask = cv2.dilate(lunar_mask, numpy.ones((2 * dilation + 1, 2 * dilation + 1), numpy.uint8))
-    alpha = cv2.GaussianBlur(lunar_mask.astype(numpy.float32), (2 * feather + 1, 2 * feather + 1), 0)
+    # The short-frame lunar disc is a hard mask: do not soften its limb
+    # or blend long-exposure pixels back over genuine lunar detail.
+    alpha = lunar_mask.astype(numpy.float32)
     if replacement_mask is not None:
         if background is not None:
             lunar_alpha = numpy.maximum(alpha, selected)
@@ -556,7 +557,7 @@ def blend(image, patch, roi, display_patch=None, expected=None, expected_radius=
             bloom_mask.astype(numpy.float32), kernel.shape, 0,
         )
         numpy.maximum(alpha, bloom_alpha, out=alpha)
-        logger.info('Moon footprint feather=%dpx; lunar limb feather=%dpx', bloom_feather, feather)
+        logger.info('Moon outward footprint feather=%dpx; lunar limb remains crisp', bloom_feather)
     if patch.ndim == 3:
         alpha = alpha[:, :, None]
     weighted_patch = numpy.multiply(display_patch, alpha)

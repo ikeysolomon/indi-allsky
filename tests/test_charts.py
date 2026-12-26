@@ -2178,6 +2178,9 @@ def test_real_chart_templates_render_and_dedicated_settings_round_trip():
             assert b'id="latest-image-stage" data-live-screen' in response.data
             assert b'js/live_frames.js' in response.data
             assert b'js/latest_view.js' in response.data
+        if path == '/latest':
+            assert b'id="latest-image-loader"' in response.data
+            assert b'document.getElementById(\'latest-image\').onload' not in response.data
     settings = chart_configuration({'CHARTS': {'CUSTOM': [], 'OVERLAY_IDS': ['temp'], 'VISIBLE_IDS': []}})
     assert client.post('/ajax/charts', json={'CHARTS__CONFIG': json.dumps(settings)}).status_code == 200
     assert b'"OVERLAY_IDS": ["temp"]' in client.get('/charts').data.replace(b'&#34;', b'"')

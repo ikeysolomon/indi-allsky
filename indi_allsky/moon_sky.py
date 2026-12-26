@@ -257,7 +257,7 @@ class MoonSkyGuide:
             xy = numpy.column_stack([x, y])
             xy += displacement((xy - center) / radius, model) * radius
             x, y = xy.T
-        points = numpy.linalg.solve(matrix, numpy.vstack([x, y, numpy.ones(5)])).T
+        points = numpy.linalg.solve(matrix, numpy.vstack([x, y, numpy.ones(len(x))])).T
         scale = binning / i_ref.binning
         points[:, :2] = (points[:, :2] + 0.5) * scale - 0.5
         point = points[0]

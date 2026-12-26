@@ -718,9 +718,11 @@ def test_real_sky_quality_controls_have_measurable_local_effects():
 
     # A wider band and a longer feather should affect more sky pixels. Count
     # pixels with any visible change, avoiding dependence on exact values.
-    changed = lambda output: numpy.count_nonzero(numpy.any(output != image, axis=2))
-    assert changed(wider_band) > changed(baseline)
-    assert changed(softer_falloff) > changed(baseline)
+    def changed_pixel_count(output):
+        return numpy.count_nonzero(numpy.any(output != image, axis=2))
+
+    assert changed_pixel_count(wider_band) > changed_pixel_count(baseline)
+    assert changed_pixel_count(softer_falloff) > changed_pixel_count(baseline)
 
     # The enhancement remains local: most of the real frame must be
     # unchanged, preventing a regression to a global stretch.

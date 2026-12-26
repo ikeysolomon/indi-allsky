@@ -412,6 +412,10 @@ test('cloudiness controls and validation coexist after sensor changes', () => {
     const context = vm.createContext({ $, fields });
     const setup = source.slice(start, end).replace(
         '{{ form_config.sensor_letters|list|tojson }}', JSON.stringify('ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')),
+    ).replace(
+        '{{ form_config.non_i2c_sensors|tojson }}', JSON.stringify([
+            'blinka_wind_speed_sensor_wh_sp_ws01', 'blinka_rain_sensor_fc37', 'blinka_rain_sensor_wh_sp_rg',
+        ]),
     );
     vm.runInContext(setup, context);
 
@@ -427,6 +431,13 @@ test('cloudiness controls and validation coexist after sensor changes', () => {
     windSensor.handlers.forEach(handler => handler());
     assert.equal($('#windspeed-sensor-settings').visible, true);
     assert.equal($('#TEMP_SENSOR__A_I2C_ADDRESS').disabled, true);
+    const rainSensor = $('#TEMP_SENSOR__G_CLASSNAME');
+    rainSensor.value = 'blinka_rain_sensor_wh_sp_rg';
+    rainSensor.handlers.forEach(handler => handler());
+    assert.equal($('#TEMP_SENSOR__G_I2C_ADDRESS').disabled, true);
+    rainSensor.value = 'i2c-sensor';
+    rainSensor.handlers.forEach(handler => handler());
+    assert.equal($('#TEMP_SENSOR__G_I2C_ADDRESS').disabled, false);
     enabled.checked = true;
     $('#TEMP_SENSOR__CLOUDINESS_INDEX_SHOW_TUNING').checked = true;
     context.updateCloudinessIndexVisibility();

@@ -514,6 +514,11 @@ def build_slot_label_map(config: Dict[str, Any]) -> Dict[int, Dict[str, Any]]:
                 }
                 if classname == 'blinka_rain_sensor_wh_sp_rg':
                     slot_map[slot_idx]["include_zero"] = True
+                    if stype == constants.SENSOR_PRECIPITATION:
+                        # The gauge always reports millimeters, even when temperature is in Fahrenheit.
+                        slot_map[slot_idx]["unit"] = "mm"
+                    elif stype == constants.SENSOR_PRECIPITATION_RATE:
+                        slot_map[slot_idx]["unit"] = "mm/h"
         except Exception as e:
             logger.error("Error building slot label for sensor %s (%s): %s", letter, classname, e)
 

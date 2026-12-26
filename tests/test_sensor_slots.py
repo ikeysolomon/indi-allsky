@@ -67,7 +67,7 @@ def sensor_form():
     validate.name = 'validate_sensors'
     validate.body = ast.parse('result = Form.validate(self)').body + validate.body[start:stop] + ast.parse('return result').body
     cls.bases = [ast.Name(id='Form', ctx=ast.Load())]
-    cls.body = attrs + [validate]
+    cls.body = attrs + [method('indi_allsky/flask/forms.py', 'non_i2c_sensors', 'IndiAllskyConfigForm'), validate]
     namespace = {'__package__': 'indi_allsky.flask', 'Form': Form, 'SelectField': SelectField,
                  'StringField': StringField, 'DataRequired': DataRequired, 'ValidationError': ValidationError,
                  'constants': constants, 're': re, 'itertools': itertools, 'SENSOR_LETTERS': sensor_slots.SENSOR_LETTERS,

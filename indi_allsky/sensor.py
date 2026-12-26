@@ -21,7 +21,7 @@ from .devices.exceptions import DeviceControlException
 logger = logging.getLogger('indi_allsky')
 
 
-def _write_sensor_data(values, sensor, sensor_data):
+def _write_sensor_data(values, sensor, sensor_data, ambiguous_alias_slots):
     """Write a complete sensor result while the shared values lock is held.
 
     Convert all supplied values before changing the array so a malformed reading
@@ -40,7 +40,7 @@ def _write_sensor_data(values, sensor, sensor_data):
         ('rain_24h', constants.SENSOR_USER_RAIN_24H),
     )
     writes = [(index, float(sensor_data[key])) for key, index in ancillary_slots
-              if sensor_data.get(key) is not None]
+              if sensor_data.get(key) is not None and index not in ambiguous_alias_slots]
     readings = [
         float('nan') if value is None else float(value)
         for value in sensor_data['data']
@@ -141,6 +141,7 @@ class SensorWorker(Process):
         self.fan_thold_diff_high = self.config.get('FAN', {}).get('THOLD_DIFF_HIGH', 0)
 
         self._shutdown = False
+        self._sensor_read_errors = {}
         #self._stopper = threading.Event()
 
 
@@ -500,6 +501,14 @@ class SensorWorker(Process):
             for alias_slot in getattr(configured_sensor, 'METADATA', {}).get('alias_slots', ()):
                 alias_counts[alias_slot] = alias_counts.get(alias_slot, 0) + 1
 
+        ambiguous_alias_slots = {
+            slot for slot, count in alias_counts.items() if count > 1
+        }
+        if ambiguous_alias_slots:
+            with self.sensors_user_av.get_lock():
+                for slot in ambiguous_alias_slots:
+                    self.sensors_user_av[slot] = float('nan')
+
         # update sensor readings
         for sensor in self.sensors:
             read_times_recorded = False
@@ -510,7 +519,7 @@ class SensorWorker(Process):
                 with self.sensors_user_av.get_lock():
                     read_count = 0
                     try:
-                        read_count = _write_sensor_data(self.sensors_user_av, sensor, sensor_data)
+                        read_count = _write_sensor_data(self.sensors_user_av, sensor, sensor_data, ambiguous_alias_slots)
                     except (TypeError, ValueError, OverflowError) as e:
                         # _write_sensor_data converts every field before writing any of
                         # them. Preserve previous values; the finally block marks them stale.
@@ -524,8 +533,24 @@ class SensorWorker(Process):
                             # Same lock acquisition as the values, so snapshots never pair a new value with a stale timestamp.
                             _record_sensor_read_times(sensor_read_times, sensor, read_count)
                             read_times_recorded = True
+                read_errors = vars(self).get('_sensor_read_errors', {})
+                previous_error = read_errors.pop(id(sensor), None)
+                if previous_error is not None:
+                    logger.info(
+                        '[%s] Sensor read recovered after: %s',
+                        getattr(sensor, 'name', 'unknown'), previous_error,
+                    )
             except SensorReadException as e:
-                logger.error('SensorReadException: {0:s}'.format(str(e)))
+                error_key = (type(e), str(e))
+                read_errors = vars(self).get('_sensor_read_errors')
+                if read_errors is None:
+                    read_errors = self._sensor_read_errors = {}
+                if read_errors.get(id(sensor)) != error_key:
+                    read_errors[id(sensor)] = error_key
+                    logger.exception(
+                        '[%s] SensorReadException: %s',
+                        getattr(sensor, 'name', 'unknown'), str(e),
+                    )
                 with self.sensors_user_av.get_lock():
                     slot_count = sensor.METADATA.get('count', 1)
                     for i in range(slot_count):
@@ -537,9 +562,20 @@ class SensorWorker(Process):
                         _record_sensor_read_times(sensor_read_times, sensor, 0)
                         read_times_recorded = True
             except OSError as e:
+                # IOError is an alias of OSError on supported Python versions.
                 logger.error('Sensor OSError: {0:s}'.format(str(e)))
-            except IOError as e:
-                logger.error('Sensor IOError: {0:s}'.format(str(e)))
+                with self.sensors_user_av.get_lock():
+                    slot_count = sensor.METADATA.get('count', 1)
+                    for i in range(slot_count):
+                        self.sensors_user_av[sensor.slot + i] = float('nan')
+
+                    # Named readings live outside the sensor's configured slots.
+                    for alias_slot in sensor.METADATA.get('alias_slots', ()):
+                        if alias_counts.get(alias_slot, 0) == 1:
+                            self.sensors_user_av[alias_slot] = float('nan')
+                    if sensor_read_times is not None:
+                        _record_sensor_read_times(sensor_read_times, sensor, 0)
+                        read_times_recorded = True
             except IndexError as e:
                 logger.error('Sensor slot error: {0:s}'.format(str(e)))
             except Exception as e:

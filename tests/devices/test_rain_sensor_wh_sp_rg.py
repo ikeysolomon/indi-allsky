@@ -1,6 +1,8 @@
 import ast
+import logging
 import math
 import re
+import sqlite3
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -20,6 +22,12 @@ from tests.test_sensor_slots import sensor_form  # noqa: F401
 
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture
+def caplog(caplog, monkeypatch):
+    monkeypatch.setattr(logging.getLogger('indi_allsky'), 'propagate', True)
+    return caplog
 
 
 @pytest.fixture
@@ -138,6 +146,34 @@ def test_clean_shutdown_flushes_pending_tips(gauge_factory):
     assert create().update()['data'] == pytest.approx((0.3, 0.3))
 
 
+@pytest.mark.parametrize('history_fails', [False, True])
+def test_gpio_close_failure_still_flushes_and_closes_history(gauge_factory, monkeypatch, caplog, history_fails):
+    create, _, _ = gauge_factory
+    gauge = create()
+    device = gauge.input_device
+    connection = gauge._history
+    device.when_pressed()
+    if history_fails:
+        connection.execute('PRAGMA query_only = ON')
+
+    def fail_close():
+        raise RuntimeError('GPIO cleanup failed')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(device, 'close', fail_close)
+        with pytest.raises(RuntimeError, match='GPIO cleanup failed'):
+            gauge.deinit()
+
+    assert gauge._history is None
+    with pytest.raises(sqlite3.ProgrammingError, match='closed database'):
+        connection.execute('SELECT COUNT(*) FROM tips')
+    if history_fails:
+        assert 'Unable to save WH-SP-RG rainfall history on shutdown' in caplog.text
+        assert len(gauge._pending_tips) == 1
+    else:
+        assert create().update()['data'] == pytest.approx((0.3, 0.3))
+
+
 def test_history_is_per_gpio_not_label_or_user_slot(gauge_factory):
     create, _, _ = gauge_factory
     first = create()
@@ -221,21 +257,40 @@ def test_failed_gpio_initialization_is_explicit_error(gauge_factory, monkeypatch
         create()
 
 
-def test_named_sensor_units_and_zero_values():
-    config = {'TEMP_SENSOR': {
+@pytest.mark.parametrize('temp_display', ['c', 'f', 'k'])
+@pytest.mark.parametrize('rain_rate,rain_24h', [(0.0, 0.0), (1.2, 4.5)])
+def test_named_sensor_units_and_values(temp_display, rain_rate, rain_24h):
+    config = {'TEMP_DISPLAY': temp_display, 'TEMP_SENSOR': {
         'A_CLASSNAME': 'blinka_rain_sensor_wh_sp_rg',
         'A_USER_VAR_SLOT': 'sensor_user_20',
         'A_LABEL': 'Gauge',
     }}
-    payload = sensors_mapping.format_named_sensors([0.0] * 60, [0.0] * 60, config)
+    values = [0.0] * 60
+    values[20:22] = [rain_rate, rain_24h]
+    payload = sensors_mapping.format_named_sensors([0.0] * 60, values, config)
     assert payload['sensor_a_rain_rate'] == {
-        'name': 'MISOL WH-SP-RG Rain Gauge - Gauge - Rain Rate', 'value': 0.0, 'unit': 'mm/h',
+        'name': 'MISOL WH-SP-RG (DO) Rain Gauge - Gauge - Rain Rate', 'value': rain_rate, 'unit': 'mm/h',
         'device_class': 'precipitation_intensity', 'slot': 20,
     }
     assert payload['sensor_a_rain_24h'] == {
-        'name': 'MISOL WH-SP-RG Rain Gauge - Gauge - Rain 24h', 'value': 0.0, 'unit': 'mm',
+        'name': 'MISOL WH-SP-RG (DO) Rain Gauge - Gauge - Rain 24h', 'value': rain_24h, 'unit': 'mm',
         'device_class': 'precipitation', 'slot': 21,
     }
+
+
+def test_fahrenheit_weather_sensor_retains_inches_alongside_metric_rain_gauge():
+    config = {'TEMP_DISPLAY': 'f', 'TEMP_SENSOR': {
+        'A_CLASSNAME': 'blinka_rain_sensor_wh_sp_rg',
+        'A_USER_VAR_SLOT': 'sensor_user_20',
+        'B_CLASSNAME': 'temp_api_ambientweather',
+        'B_USER_VAR_SLOT': 'sensor_user_30',
+    }}
+    values = [0.0] * 60
+    values[21] = 4.5
+    values[36] = 0.25
+    payload = sensors_mapping.format_named_sensors([0.0] * 60, values, config)
+    assert payload['sensor_a_rain_24h']['unit'] == 'mm'
+    assert payload['sensor_b_1_hour_rain']['unit'] == 'in'
 
 
 def test_worker_populates_both_slots_and_aliases_without_changing_fc37(gauge_factory):
@@ -259,6 +314,7 @@ def test_worker_populates_both_slots_and_aliases_without_changing_fc37(gauge_fac
 
 
 def test_worker_logs_history_errors_instead_of_publishing_zero(gauge_factory, caplog):
+    caplog.set_level('INFO', logger='indi_allsky')
     create, _, _ = gauge_factory
     gauge = create()
     gauge.slot = 20
@@ -268,11 +324,30 @@ def test_worker_logs_history_errors_instead_of_publishing_zero(gauge_factory, ca
     worker.sensors_user_read_time_av = Array('d', [0.0] * 110)
     gauge.input_device.when_pressed()
     worker.update_sensors()
+    assert math.isfinite(worker.sensors_user_av[constants.SENSOR_USER_RAIN_RATE])
+    assert math.isfinite(worker.sensors_user_av[constants.SENSOR_USER_RAIN_24H])
+
     gauge._history.execute('PRAGMA query_only = ON')
     worker.update_sensors()
-    assert 'SensorReadException' in caplog.text
+    worker.update_sensors()
+
+    error_records = [
+        record for record in caplog.records
+        if 'SensorReadException: WH-SP-RG rainfall history failure' in record.getMessage()
+    ]
+    assert len(error_records) == 1
+    assert 'GPIO pin D25' in caplog.text
+    assert str(gauge._history_path) in caplog.text
+    assert 'Traceback' in caplog.text
     assert math.isnan(worker.sensors_user_av[20])
+    assert math.isnan(worker.sensors_user_av[constants.SENSOR_USER_RAIN_RATE])
+    assert math.isnan(worker.sensors_user_av[constants.SENSOR_USER_RAIN_24H])
+
     gauge._history.execute('PRAGMA query_only = OFF')
+    worker.update_sensors()
+    assert 'Sensor read recovered after' in caplog.text
+    assert math.isfinite(worker.sensors_user_av[constants.SENSOR_USER_RAIN_RATE])
+    assert math.isfinite(worker.sensors_user_av[constants.SENSOR_USER_RAIN_24H])
 
 
 @pytest.mark.parametrize('name', ['IMAGE_LABEL_TEMPLATE_validator', 'WEB_STATUS_TEMPLATE_validator'])
@@ -321,3 +396,67 @@ def test_dropdown_places_gauge_beside_fc37():
     assert [entry[0] for entry in ast.literal_eval(rain)] == [
         'blinka_rain_sensor_fc37', 'blinka_rain_sensor_wh_sp_rg',
     ]
+
+
+def test_failed_init_closes_history_even_if_gpio_close_fails(gauge_factory, monkeypatch, caplog):
+    create, _, _ = gauge_factory
+    closed = []
+    real_connect = sqlite3.connect
+
+    class Connection:
+        def __init__(self, *args):
+            self._real = real_connect(*args)
+
+        def execute(self, *args):
+            return self._real.execute(*args)
+
+        def commit(self):
+            self._real.commit()
+
+        def close(self):
+            closed.append(True)
+            self._real.close()
+
+    monkeypatch.setattr(rainSensorWhSpRg.sqlite3, 'connect', lambda *a: Connection(*a))
+    original_button = sys.modules['gpiozero'].Button
+
+    class FailingButton(original_button):
+        def __setattr__(self, name, value):
+            if name == 'when_pressed' and value is not None:
+                raise RuntimeError('callback setup failed')
+            super().__setattr__(name, value)
+
+        def close(self):
+            super().close()
+            raise RuntimeError('GPIO cleanup failed')
+
+    monkeypatch.setattr(sys.modules['gpiozero'], 'Button', FailingButton)
+    with pytest.raises(SensorException, match='callback setup failed'):
+        create()
+    assert closed == [True]
+    assert 'GPIO cleanup failed' in caplog.text
+
+
+
+def test_initialization_failure_logs_pin_database_and_traceback(gauge_factory, tmp_path, caplog):
+    create, _, _ = gauge_factory
+    invalid_dir = tmp_path.joinpath('not-a-directory')
+    invalid_dir.write_text('file', encoding='ascii')
+
+    with pytest.raises(SensorException):
+        create(VARLIB_FOLDER=str(invalid_dir))
+
+    assert 'WH-SP-RG initialization failed' in caplog.text
+    assert 'GPIO pin D25' in caplog.text
+    assert 'Traceback' in caplog.text
+
+
+def test_successful_rain_reading_is_debug_not_info(gauge_factory, caplog):
+    create, _, _ = gauge_factory
+    gauge = create()
+
+    caplog.set_level('DEBUG', logger='indi_allsky')
+    gauge.update()
+
+    record = next(record for record in caplog.records if 'WH-SP-RG rain:' in record.message)
+    assert record.levelname == 'DEBUG'

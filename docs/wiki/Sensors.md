@@ -257,10 +257,10 @@ Note:  The pin designated as 1-Wire cannot be used as a GPIO pin while this over
 | ICM20x   | IMU | Untested |
 | MPU6050  | IMU | Working |
 | AS3935   | Lightning | Working (beta) |
-| WH-SP-RG | Rain rate / rainfall | Untested |
+| WH-SP-RG (DO) | Rain rate / rainfall | Working - tested on Raspberry Pi 5 |
 
-### MISOL WH-SP-RG tipping bucket rain gauge ###
-Select **MISOL WH-SP-RG Tipping Bucket - pulse output (2 slots)** under
+### MISOL WH-SP-RG (DO) tipping bucket rain gauge ###
+Select **MISOL WH-SP-RG (DO) Tipping Bucket - pulse output (2 slots)** under
 **Rain Sensors**, alongside the FC-37. Set **Pin/Port 1** to the GPIO pin
 connected to the reed switch, for example `D25` (BCM GPIO25, physical pin 22).
 Connect the other switch wire to **GND**. The input uses an internal pull-up
@@ -281,8 +281,10 @@ They are available through the normal sensor slots, charts, image metadata and
 MQTT. Zero rainfall is included in the named sensor payload.
 
 Use `{rain_rate:0.1f} mm/hr` and `{rain_24h:0.1f} mm` in image labels.
-These aliases reflect the last configured WH-SP-RG if more than one is present;
-use each gauge's user slots to distinguish multiple gauges.
+When exactly one WH-SP-RG is configured, these aliases expose its readings. If
+multiple gauges are configured, the global aliases are unavailable because they
+cannot identify a particular gauge; use each gauge's user slots to distinguish
+their readings.
 The FC-37's `{rain_status:s}` wet/dry reading is unchanged.
 
 Tip timestamps are saved at each sensor update (normally every 15 seconds)
@@ -297,7 +299,9 @@ of continuous monitoring is needed for complete windows. Rain while the
 service is stopped cannot be measured. An unclean shutdown may lose tips
 since the most recent sensor update. Timestamps use UTC epoch time, so
 daylight-saving changes do not reset the totals; maintain an accurate system
-clock. The gauge has not yet been verified on physical hardware.
+clock. The gauge has been tested on a personal Raspberry Pi 5, with rainfall
+readings successfully captured, passed through the sensor pipeline, and
+displayed on the image overlay.
 
 
 ### OpenWeather Map ###

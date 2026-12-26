@@ -3422,14 +3422,8 @@ def I2C_ADDRESS_validator(form, field):
 
 
 def TEMP_SENSOR__I2C_ADDRESS_validator(form, field):
-    sensor_class_field_name = field.name.replace('_I2C_ADDRESS', '_CLASSNAME')
-    sensor_class = getattr(form, sensor_class_field_name).data
-
-    if sensor_class in (
-        'blinka_wind_speed_sensor_wh_sp_ws01',
-        'blinka_rain_sensor_fc37',
-        'blinka_rain_sensor_wh_sp_rg',
-    ):
+    classname_field = getattr(form, field.name.replace('_I2C_ADDRESS', '_CLASSNAME'))
+    if classname_field.data in form.non_i2c_sensors:
         return
 
     if not field.data or not field.data.strip():
@@ -4414,7 +4408,8 @@ class IndiAllskyConfigForm(FlaskForm):
         ),
         'Rain Sensors' : (
             ('blinka_rain_sensor_fc37', 'FC-37 Rain Sensor - digital (1 slot)'),
-            ('blinka_rain_sensor_wh_sp_rg', 'MISOL WH-SP-RG Tipping Bucket - pulse output (2 slots)'),
+            # A future I2C version should use the suffix (I2C) instead of (DO).
+            ('blinka_rain_sensor_wh_sp_rg', 'MISOL WH-SP-RG (DO) Tipping Bucket - pulse output (2 slots)'),
         ),
         'Wind Sensors' : (
             ('blinka_wind_speed_sensor_wh_sp_ws01', 'WH-SP-WS01 Cup Anemometer - pulse output (1 slot)'),
@@ -5628,6 +5623,14 @@ class IndiAllskyConfigForm(FlaskForm):
             'Temperature Sensors' : tuple(ground_sensor_choices),
         }
 
+
+
+    @property
+    def non_i2c_sensors(self):
+        from ..devices import sensors as indi_allsky_sensors
+        return [name for name in indi_allsky_sensors.__all__
+                if isinstance(getattr(getattr(indi_allsky_sensors, name), 'METADATA', None), dict)
+                and getattr(indi_allsky_sensors, name).METADATA.get('i2c') is False]
 
 
     def validate(self):

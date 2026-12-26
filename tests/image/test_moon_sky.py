@@ -716,7 +716,7 @@ def test_malformed_saved_alignment_is_rejected_without_leaking_exceptions(bad_re
     cfg, ref = config(), reference()
     record = {
         'pipeline': pipelineSignature(cfg),
-        'geometry': alignment_values_for_test(cfg),
+        'geometry': moon_sky.alignment_values(cfg),
         'camera_uuid': ref.camera_uuid,
         'source': 'automatic',
         'latitude': 40.1,
@@ -725,10 +725,6 @@ def test_malformed_saved_alignment_is_rejected_without_leaking_exceptions(bad_re
     record.update(bad_record)
     cfg['VIRTUALSKY']['ALIGNMENT'] = record
     assert not MoonSkyGuide(cfg).is_aligned(ref, 40.1, -75.4)
-
-
-def alignment_values_for_test(cfg):
-    return moon_sky.alignment_values(cfg)
 
 
 def test_predicted_lunar_limb_must_fit_inside_sensor(monkeypatch):
@@ -760,7 +756,7 @@ def test_prediction_rejects_invalid_saved_binning_before_geometry_use():
 
 
 @pytest.mark.parametrize('curvature', [-0.25, 0.0, 0.25])
-def test_projection_curvature_changes_off_axis_radius_symmetrically(monkeypatch, curvature):
+def test_projection_curvature_changes_off_axis_radius_symmetrically(curvature):
     from indi_allsky.lens_solver.projection import projectToPixels
 
     alt = numpy.radians(numpy.array([65.0, 65.0]))
@@ -776,3 +772,36 @@ def test_projection_curvature_changes_off_axis_radius_symmetrically(monkeypatch,
         assert numpy.all(numpy.isfinite(radii))
         assert radii[0] == pytest.approx(radii[1], abs=1e-9)
         assert radii[0] != pytest.approx(equisolid, abs=1e-3)
+
+
+def test_image_geometry_rejects_singular_transform(monkeypatch):
+    class SingularProcessor:
+        def __init__(self, config):
+            self.image = None
+            self.sensor_to_image = numpy.array([
+                [0.0, 0.0, 0.0],
+                [0.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0],
+            ])
+
+        def rotate_90(self):
+            pass
+
+        def rotate_angle(self):
+            pass
+
+        def flip_v(self):
+            pass
+
+        def flip_h(self):
+            pass
+
+        def crop_image(self):
+            pass
+
+        def add_border(self):
+            pass
+
+    monkeypatch.setattr(moon_sky, 'MaskProcessor', SingularProcessor)
+    with pytest.raises(ValueError, match='invalid or singular'):
+        image_geometry(config(), (240, 320), 1)

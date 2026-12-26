@@ -138,6 +138,8 @@ from .youtube_views import YoutubeRevokeAuthView
 from ..exceptions import ConfigSaveException
 from ..exceptions import NotFound
 
+from ..lens_solver import parseSolverRequestValues, applySolvedValuesToConfig
+
 
 bp_allsky = Blueprint(
     'indi_allsky',
@@ -8228,8 +8230,6 @@ class AjaxLensSolverView(BaseView):
         if not app.config['LOGIN_DISABLED']:
             if not current_user.is_admin:
                 return jsonify({'success': False, 'message': 'You do not have permission to make configuration changes'}), 403
-
-        from ..lens_solver import parseSolverRequestValues, applySolvedValuesToConfig
 
         values, error = parseSolverRequestValues(request.json, for_save=True)
         if error:

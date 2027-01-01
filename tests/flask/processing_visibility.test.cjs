@@ -89,11 +89,32 @@ function createPage(
                 value: '',
                 visible: true,
                 hiddenParents: [],
-                prop(name) {
+                handlers: [],
+                attributes: {},
+                prop(name, value) {
+                    if (arguments.length > 1) {
+                        this[name] = value;
+                        return this;
+                    }
                     return this[name];
                 },
                 val() {
                     return this.value;
+                },
+                data() {
+                    return 'blinka_wind_speed_sensor_wh_sp_ws01';
+                },
+                on(event, handler) {
+                    this.handlers.push(handler);
+                    return this;
+                },
+                toggle(visible) {
+                    this.visible = visible;
+                    return this;
+                },
+                attr(name, value) {
+                    this.attributes[name] = value;
+                    return this;
                 },
                 parents(selector) {
                     assert.equal(selector, '.tw\\:hidden');
@@ -108,13 +129,19 @@ function createPage(
                     };
                 },
                 removeClass(className) {
-                    assert.equal(className, 'tw:hidden');
-                    this.visible = true;
+                    if (className.includes('tw:hidden')) {
+                        this.visible = true;
+                    }
                     return this;
                 },
-                toggleClass(className, hidden) {
-                    assert.equal(className, 'tw:hidden');
-                    this.visible = !hidden;
+                toggleClass(className, enabled) {
+                    if (className === 'tw:hidden') {
+                        this.visible = !enabled;
+                    }
+                    return this;
+                },
+                hide() {
+                    this.visible = false;
                     return this;
                 },
             });
@@ -422,32 +449,19 @@ test('validation reveals a field in a hidden group', () => {
     assert.equal(group.visible, true);
 });
 
-test('GPIO sensors share one I2C handler and wind visibility remains independent', () => {
+test('Milky Way, wind and GPIO controls remain independent', () => {
     const script = source.match(/<script>\s*([\s\S]*?)<\/script>/)[1]
         .replace(/\{\{[\s\S]*?\}\}/g, 'null')
         .replace(/\{%[\s\S]*?%\}/g, '');
     assert.doesNotThrow(() => new vm.Script(script));
-
-    const elements = new Map();
-    const $ = selector => {
-        if (!elements.has(selector)) {
-            elements.set(selector, {
-                value: '', visible: true, handlers: [], disabled: false,
-                data: () => 'blinka_wind_speed_sensor_wh_sp_ws01',
-                val() { return this.value; },
-                on(event, handler) { this.handlers.push(handler); return this; },
-                toggleClass(name, hidden) { if (name === 'tw:hidden') this.visible = !hidden; return this; },
-                prop(name, value) { this[name] = value; return this; },
-                removeClass() { this.visible = true; return this; },
-                hide() { this.visible = false; return this; },
-                parents() { return $('#denoise-strength-settings'); },
-            });
-        }
-        return elements.get(selector);
-    };
-    const settings = $('#windspeed-sensor-settings');
-    const fields = { IMAGE_DENOISE_STRENGTH: { input: $('#IMAGE_DENOISE_STRENGTH') } };
-    const start = source.indexOf('function updateWindSpeedSensorVisibility()');
+    const page = createPage();
+    const toggle = page.$('#IMAGE_STRETCH__MILKYWAY_ENABLE');
+    const settings = page.$('#milkyway-enhancement-settings');
+    const input = page.$('#IMAGE_DENOISE_STRENGTH');
+    const group = page.$('#denoise-strength-settings');
+    input.hiddenParents = [group];
+    const fields = { IMAGE_DENOISE_STRENGTH: { input } };
+    const start = source.indexOf('function updateMilkyWaySettingsVisibility()');
     const end = source.indexOf("$('#form_config').on('submit'", start);
     assert.ok(start >= 0 && end > start);
     assert.equal((source.match(/function updateSensorI2cAddressState\(/g) || []).length, 1);
@@ -456,34 +470,48 @@ test('GPIO sensors share one I2C handler and wind visibility remains independent
         'blinka_rain_sensor_wh_sp_rg',
         'blinka_wind_speed_sensor_wh_sp_ws01',
     ];
-    const setup = source.slice(start, end)
-        .replace('{{ form_config.non_i2c_sensors|tojson }}', JSON.stringify(gpioSensors))
-        .replaceAll('{{ form_config.sensor_letters|tojson }}', JSON.stringify('ABCDEFGHIJKLMNOPQRSTUVWXYZ'));
-    const context = vm.createContext({ $, fields });
-    vm.runInContext(setup, context);
+    const context = vm.createContext({ $: page.$, fields });
+    const visibilityScript = source.slice(start, end).replace(
+        '{{ form_config.non_i2c_sensors|tojson }}',
+        JSON.stringify(gpioSensors),
+    ).replaceAll('{{ form_config.sensor_letters|tojson }}', JSON.stringify('ABCDEFGHIJKLMNOPQRSTUVWXYZ'));
+    assert.notEqual(visibilityScript, source.slice(start, end));
+    vm.runInContext(visibilityScript, context);
 
     assert.equal(settings.visible, false);
+    assert.equal(toggle.attributes['aria-expanded'], 'false');
+    toggle.checked = true;
+    toggle.handlers.forEach(handler => handler());
+    assert.equal(settings.visible, true);
+    assert.equal(toggle.attributes['aria-expanded'], 'true');
+    const windSettings = page.$('#windspeed-sensor-settings');
+    assert.equal(windSettings.visible, false);
     for (const slot of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
-        const input = $(`#TEMP_SENSOR__${slot}_CLASSNAME`);
-        const address = $(`#TEMP_SENSOR__${slot}_I2C_ADDRESS`);
-        assert.equal(input.handlers.length, 2);
-        for (const sensor of gpioSensors) {
-            input.value = sensor;
-            input.handlers.forEach(handler => handler());
+        const sensor = page.$(`#TEMP_SENSOR__${slot}_CLASSNAME`);
+        const address = page.$(`#TEMP_SENSOR__${slot}_I2C_ADDRESS`);
+        assert.equal(sensor.handlers.length, 2);
+        for (const classname of gpioSensors) {
+            sensor.value = classname;
+            sensor.handlers.forEach(handler => handler());
             assert.equal(address.disabled, true);
-            assert.equal(settings.visible, sensor === gpioSensors[2]);
+            assert.equal(windSettings.visible, classname === gpioSensors[2]);
+            assert.equal(settings.visible, true);
         }
-        input.value = 'blinka_temp_sensor_bme280_i2c';
-        input.handlers.forEach(handler => handler());
-        assert.equal(settings.visible, false);
+        sensor.value = 'blinka_temp_sensor_bme280_i2c';
+        sensor.handlers.forEach(handler => handler());
+        assert.equal(windSettings.visible, false);
         assert.equal(address.disabled, false);
-        input.value = '';
+        sensor.value = '';
+        sensor.handlers.forEach(handler => handler());
     }
-    const denoiseSettings = $('#denoise-strength-settings');
-    denoiseSettings.visible = false;
+    group.visible = false;
     context.revealErroredFields({ IMAGE_DENOISE_STRENGTH: ['Invalid value'] });
-    assert.equal(denoiseSettings.visible, true);
+    assert.equal(group.visible, true);
+    assert.equal(settings.visible, true);
+    toggle.checked = false;
+    toggle.handlers.forEach(handler => handler());
     assert.equal(settings.visible, false);
+    assert.equal(windSettings.visible, false);
 });
 
 test('conditional processing settings survive simulated save and reload', () => {

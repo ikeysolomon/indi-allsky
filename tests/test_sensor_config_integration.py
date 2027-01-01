@@ -17,6 +17,7 @@ import psutil
 import pytest
 
 from indi_allsky import asi676mc, constants, sensor_slots
+from indi_allsky import milkyway_constants
 from indi_allsky.devices import sensors
 from indi_allsky.devices.exceptions import DeviceControlException, SensorException
 from indi_allsky.exceptions import ConfigSaveException
@@ -52,6 +53,8 @@ def config_endpoint(monkeypatch, tmp_path):
         isinstance(node, ast.ImportFrom) and node.level == 1 and node.module in (None, 'models')
     )]
     namespace.update(__package__='indi_allsky.flask')
+    namespace.update({name: value for name, value in vars(milkyway_constants).items()
+                      if name.startswith('MILKYWAY_')})
     execute(forms.body, namespace)
     namespace.update(
         SENSOR_DEFAULTS=sensor_slots.SENSOR_DEFAULTS, SENSOR_LETTERS=sensor_slots.SENSOR_LETTERS,

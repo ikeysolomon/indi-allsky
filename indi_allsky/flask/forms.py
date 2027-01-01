@@ -22,6 +22,12 @@ from passlib.hash import argon2
 from .. import constants
 from .. import asi676mc
 from .. import asi676mc_calibration
+from ..milkyway_constants import (
+    MILKYWAY_DEFAULT_GAMMA, MILKYWAY_DEFAULT_BAND_WIDTH_DEGREES,
+    MILKYWAY_DEFAULT_FEATHER_PIXELS, MILKYWAY_MIN_GAMMA, MILKYWAY_MAX_GAMMA,
+    MILKYWAY_MIN_BAND_WIDTH_DEGREES, MILKYWAY_MAX_BAND_WIDTH_DEGREES,
+    MILKYWAY_MIN_FEATHER_PIXELS, MILKYWAY_MAX_FEATHER_PIXELS,
+)
 
 from flask_wtf import FlaskForm
 from wtforms import IntegerField
@@ -1283,6 +1289,21 @@ def IMAGE_STRETCH__MODE3_HIGHLIGHTS_validator(form, field):
 
     if field.data > 1:
         raise ValidationError('Value must be 1.0 or less')
+
+
+def IMAGE_STRETCH__MILKYWAY_GAMMA_validator(form, field):
+    if not isinstance(field.data, (int, float)) or not math.isfinite(field.data) or not MILKYWAY_MIN_GAMMA <= field.data <= MILKYWAY_MAX_GAMMA:
+        raise ValidationError('Value must be between 1.0 and 4.0')
+
+
+def IMAGE_STRETCH__MILKYWAY_BAND_WIDTH_validator(form, field):
+    if not isinstance(field.data, (int, float)) or not math.isfinite(field.data) or not MILKYWAY_MIN_BAND_WIDTH_DEGREES <= field.data <= MILKYWAY_MAX_BAND_WIDTH_DEGREES:
+        raise ValidationError('Value must be between 1 and 45 degrees')
+
+
+def IMAGE_STRETCH__MILKYWAY_FEATHER_validator(form, field):
+    if not isinstance(field.data, (int, float)) or not math.isfinite(field.data) or not MILKYWAY_MIN_FEATHER_PIXELS <= field.data <= MILKYWAY_MAX_FEATHER_PIXELS:
+        raise ValidationError('Value must be between 0 and 500 pixels')
 
 
 def CHARTS__CONFIG_validator(form, field):
@@ -4802,6 +4823,11 @@ class IndiAllskyConfigForm(FlaskForm):
     IMAGE_STRETCH__SPLIT             = BooleanField('Stretching split screen')
     IMAGE_STRETCH__MOONMODE          = BooleanField('Moon Mode Stretching')
     IMAGE_STRETCH__DAYTIME           = BooleanField('Daytime Stretching')
+    IMAGE_STRETCH__MILKYWAY_ENABLE   = BooleanField('Milky Way enhancement', default=False)
+    IMAGE_STRETCH__MILKYWAY_MOONMODE = BooleanField('Milky Way enhancement during Moon Mode', default=False)
+    IMAGE_STRETCH__MILKYWAY_GAMMA    = FloatField('Milky Way gamma', default=MILKYWAY_DEFAULT_GAMMA, validators=[IMAGE_STRETCH__MILKYWAY_GAMMA_validator], widget=NumberInput(step=0.05))
+    IMAGE_STRETCH__MILKYWAY_BAND_WIDTH = FloatField('Milky Way band width (degrees)', default=MILKYWAY_DEFAULT_BAND_WIDTH_DEGREES, validators=[IMAGE_STRETCH__MILKYWAY_BAND_WIDTH_validator], widget=NumberInput(step=1))
+    IMAGE_STRETCH__MILKYWAY_FEATHER  = FloatField('Milky Way feather (pixels)', default=MILKYWAY_DEFAULT_FEATHER_PIXELS, validators=[IMAGE_STRETCH__MILKYWAY_FEATHER_validator], widget=NumberInput(step=5))
     KEOGRAM_ANGLE                    = FloatField('Keogram Rotation Angle', validators=[KEOGRAM_ANGLE_validator], widget=NumberInput(step=0.1))
     KEOGRAM_H_SCALE                  = IntegerField('Keogram Horizontal Scaling', validators=[DataRequired(), KEOGRAM_H_SCALE_validator])
     KEOGRAM_V_SCALE                  = IntegerField('Keogram Vertical Scaling', validators=[DataRequired(), KEOGRAM_V_SCALE_validator])
@@ -9107,6 +9133,11 @@ class IndiAllskyImageProcessingForm(FlaskForm):
     IMAGE_STRETCH__MODE3_MIDTONES    = FloatField('Adaptive MTF - Midtones Target', validators=[IMAGE_STRETCH__MODE3_MIDTONES_validator])
     IMAGE_STRETCH__MODE3_HIGHLIGHTS  = FloatField('Adaptive MTF - Highlights Cutoff', validators=[IMAGE_STRETCH__MODE3_HIGHLIGHTS_validator])
     #IMAGE_STRETCH__SPLIT            = BooleanField('Stretching split screen')
+    IMAGE_STRETCH__MILKYWAY_ENABLE   = BooleanField('Milky Way enhancement', default=False)
+    IMAGE_STRETCH__MILKYWAY_MOONMODE = BooleanField('Milky Way enhancement during Moon Mode', default=False)
+    IMAGE_STRETCH__MILKYWAY_GAMMA    = FloatField('Milky Way gamma', default=MILKYWAY_DEFAULT_GAMMA, validators=[IMAGE_STRETCH__MILKYWAY_GAMMA_validator], widget=NumberInput(step=0.05))
+    IMAGE_STRETCH__MILKYWAY_BAND_WIDTH = FloatField('Milky Way band width (degrees)', default=MILKYWAY_DEFAULT_BAND_WIDTH_DEGREES, validators=[IMAGE_STRETCH__MILKYWAY_BAND_WIDTH_validator], widget=NumberInput(step=1))
+    IMAGE_STRETCH__MILKYWAY_FEATHER  = FloatField('Milky Way feather (pixels)', default=MILKYWAY_DEFAULT_FEATHER_PIXELS, validators=[IMAGE_STRETCH__MILKYWAY_FEATHER_validator], widget=NumberInput(step=5))
     CFA_PATTERN                      = SelectField('Bayer Pattern', choices=CFA_PATTERN_choices, validators=[CFA_PATTERN_validator])
     SCNR_ALGORITHM                   = SelectField('SCNR (green reduction)', choices=IndiAllskyConfigForm.SCNR_ALGORITHM_choices, validators=[SCNR_ALGORITHM_validator])
     SCNR_MTF_MIDTONES                = FloatField('SCNR MTF Midtones', validators=[SCNR_MTF_MIDTONES_validator])

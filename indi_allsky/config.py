@@ -11,6 +11,10 @@ import random
 from pathlib import Path
 from collections import OrderedDict
 from .sensor_slots import SENSOR_DEFAULTS
+from .milkyway_constants import (
+    MILKYWAY_DEFAULT_GAMMA, MILKYWAY_DEFAULT_BAND_WIDTH_DEGREES,
+    MILKYWAY_DEFAULT_FEATHER_PIXELS,
+)
 from prettytable import PrettyTable
 import logging
 
@@ -221,6 +225,11 @@ class IndiAllSkyConfigBase(object):
             "SPLIT"             : False,
             "MOONMODE"          : False,
             "DAYTIME"           : False,
+            "MILKYWAY_ENABLE"   : False,
+            "MILKYWAY_MOONMODE" : False,
+            "MILKYWAY_GAMMA"    : MILKYWAY_DEFAULT_GAMMA,
+            "MILKYWAY_BAND_WIDTH": MILKYWAY_DEFAULT_BAND_WIDTH_DEGREES,
+            "MILKYWAY_FEATHER"  : MILKYWAY_DEFAULT_FEATHER_PIXELS,
         },
         "KEOGRAM_ANGLE"         : 0.0,
         "KEOGRAM_H_SCALE"       : 100,

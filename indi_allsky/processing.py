@@ -1908,21 +1908,6 @@ class ImageProcessor(object):
                         raise ValueError('short and long {0} differ; check sensor format and readout geometry'.format(key))
                 if not exposure_matches(reported_exposure(hdu.header), frame['exposure']):
                     raise ValueError('short FITS EXPTIME/EXPOSURE is missing or differs from the request; check driver metadata')
-
-                # Process the short exposure through the same camera-specific
-                # repair and dark/manual-offset calibration used for normal frames.
-                # Keep the long-frame ImageRef untouched: the two exposures have
-                # different calibration requirements.
-                short_ref = SimpleNamespace(**vars(i_ref))
-                short_ref.hdulist = [SimpleNamespace(data=hdu.data, header=hdu.header)]
-                short_ref.exposure = frame['exposure']
-                short_ref.exp_elapsed = frame.get('exp_elapsed', frame['exposure'])
-                short_ref.calibrated = False
-                short_ref.hole_mask = None
-                self.correct_asi676mc_frame(short_ref)
-                self._calibrate(short_ref)
-                hdu.data = short_ref.hdulist[0].data
-
                 expected = expected_radius = None
                 motion = numpy.zeros(2)
                 for attempt in range(2 if guide is not None else 1):

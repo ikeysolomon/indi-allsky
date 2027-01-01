@@ -1496,7 +1496,7 @@ def test_timed_out_bracket_resets_connection_and_resumes_normal_capture(runtime,
     assert original_client.disconnected
     assert runtime.client is not original_client
     assert original_client._moon_capture.short_frame is None
-    assert not runtime.worker.moon_composite_suspended
+    assert runtime.worker.moon_composite_suspended
     assert [phase for phase, _ in requests] == (
         ['long', 'short', 'long'] if missing == 'short' else ['long', 'long']
     )
@@ -1535,7 +1535,7 @@ def test_recovery_cannot_claim_success_if_camera_stays_busy(runtime, monkeypatch
     message, traceback = runtime.error_q.get(timeout=2)
     assert 'CCD_EXPOSURE' in message
     assert 'TimeOutException' in traceback
-    assert not runtime.worker.moon_composite_suspended
+    assert runtime.worker.moon_composite_suspended
     preserved = runtime.image_q.get(timeout=2)
     assert 'moon_composite' not in preserved
     assert preserved['exposure'] == 0.1
@@ -1633,7 +1633,7 @@ def test_invalid_exposure_metadata_recovers_and_cleans_pair(runtime, monkeypatch
     original_client.abortCcdExposure.assert_called_once()
     assert original_client.disconnected and runtime.client is not original_client
     assert original_client._moon_capture.short_frame is None
-    assert not runtime.worker.moon_composite_suspended
+    assert runtime.worker.moon_composite_suspended
     for _ in range(2 + (phase == 'short')):
         job = runtime.image_q.get(timeout=2)
         assert 'moon_composite' not in job

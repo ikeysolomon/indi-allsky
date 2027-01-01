@@ -808,6 +808,8 @@ def test_fits_roi_composite_reuses_normal_decoder(tmp_path, mode, bits, sensor_s
         '__name__': 'indi_allsky.processing', '__package__': 'indi_allsky',
     })
     processor = cls()
+    processor.correct_asi676mc_frame = mock.Mock()
+    processor._calibrate = mock.Mock()
     processor.config = {'MOON_COMPOSITE': {'ENABLE': True}}
     processor.config['NIGHT_GRAYSCALE'] = mode == 'bayer_gray'
     processor.night_av = {constants.NIGHT_NIGHT: True, constants.NIGHT_MOONMODE: True}

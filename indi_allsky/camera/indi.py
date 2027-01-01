@@ -656,12 +656,6 @@ class IndiClient(PyIndi.BaseClient):
             return capture.failure if capture is not None and capture.status == 'failed' else None
 
 
-    def moonCompositeComplete(self):
-        with self._moon_composite_lock:
-            capture = self._moon_capture
-            return capture is not None and capture.status == 'complete'
-
-
     def clearMoonComposite(self):
         with self._moon_composite_lock:
             capture = self._moon_capture

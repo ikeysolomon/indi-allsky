@@ -236,6 +236,7 @@ class CaptureWorker(Process):
         from .moon import validate_config
         validate_config(config)
         self.moon_composite_suspended = False
+        self.moon_composite_failures = 0
         self.error_q = error_q
         self.capture_q = capture_q
         self.image_q = image_q
@@ -686,6 +687,8 @@ class CaptureWorker(Process):
                             camera_ready_time = next_frame_time = now_time
                             camera_ready = True
                             waiting_for_frame = waiting_for_sqm_frame = False
+                        elif self.indiclient.moonCompositeComplete():
+                            self.moon_composite_failures = 0
 
                     if not camera_ready:
                         continue
@@ -2474,12 +2477,16 @@ class CaptureWorker(Process):
 
 
     def _recoverMoonComposite(self, reason):
+        self.moon_composite_failures += 1
+        suspend = self.moon_composite_failures >= 3
+        if suspend:
+            self.moon_composite_suspended = True
         logger.error(
-            'Moon composite suspended until configuration reload/restart: %s. '
-            'Resetting capture connection before resuming ordinary long exposures.',
+            'Moon composite failure %d/3%s: %s. Resetting capture connection before retrying.',
+            self.moon_composite_failures,
+            ' (disabled until configuration reload/restart)' if suspend else '',
             reason,
         )
-        self.moon_composite_suspended = True
         long_request = self.indiclient.clearMoonComposite()
         self.indiclient.abortCcdExposure()
         self.indiclient.disconnectServer()

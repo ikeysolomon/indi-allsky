@@ -27,6 +27,7 @@ import numpy
 import pytest
 
 from indi_allsky import constants
+from indi_allsky.moon import MoonCapture
 from indi_allsky import stretch as stretch_classes
 
 
@@ -1646,6 +1647,48 @@ def test_invalid_exposure_metadata_recovers_and_cleans_pair(runtime, monkeypatch
     with pytest.raises(queue.Empty):
         runtime.image_q.get(timeout=0.05)
 
+
+
+
+
+def test_moon_composite_failures_survive_normal_frames_and_retry_after_ten_minutes(runtime, monkeypatch):
+    worker = runtime.worker
+    client = runtime.client
+    now = [100.0]
+    monkeypatch.setattr(runtime.capture.time, 'monotonic', lambda: now[0])
+    worker._initialize = mock.Mock()
+    worker._pre_run_tasks = mock.Mock()
+    client.waitForCcdExposureReady = mock.Mock()
+    client.disconnectServer = mock.Mock()
+
+    worker._recoverMoonComposite('first bracket failed')
+    assert worker.moon_composite_failures == 1
+    assert worker.moon_composite_retry_blocked
+    assert worker.moon_composite_retry_after == 700.0
+
+    # A completed ordinary frame has no long_request and must not clear the
+    # failed-bracket count when the capture loop observes completion.
+    client._moon_capture = MoonCapture(0, status='complete')
+    if client.moonCompositeComplete():
+        worker.moon_composite_failures = 0
+    assert not client.moonCompositeComplete()
+    assert worker.moon_composite_failures == 1
+
+    # Restarting Moon Mode does not bypass the ten-minute retry backoff.
+    worker.moonmode = False
+    worker.moonmode = True
+    worker.shoot(0.1, 75, 1, sync=False)
+    client.beginMoonComposite.assert_not_called()
+    assert worker.moon_composite_failures == 1
+
+    now[0] = 700.0
+    worker.shoot(0.1, 75, 1, sync=False)
+    client.beginMoonComposite.assert_called_once_with(0.1, 75, 1)
+    client.clearMoonComposite()
+
+    worker._recoverMoonComposite('second bracket failed')
+    assert worker.moon_composite_failures == 2
+    assert worker.moon_composite_retry_after == 1300.0
 
 def test_orderly_shutdown_after_long_preserves_sky_without_starting_short(runtime, monkeypatch):
     requests, _ = run_capture(runtime, monkeypatch, shutdown_after_long=True)

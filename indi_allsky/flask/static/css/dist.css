@@ -6284,9 +6284,6 @@
     }
   }
   @media (width >= 64rem) {
-    .tw\:lg\:col-span-2 {
-      grid-column: span 2 / span 2;
-    }
     .tw\:lg\:grid-cols-2 {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }

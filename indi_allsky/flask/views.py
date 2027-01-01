@@ -189,6 +189,21 @@ bp_allsky = Blueprint(
 )
 
 
+@bp_allsky.app_template_global()
+def versioned_static(filename):
+    """Return a static URL that changes with the file.
+
+    The service worker answers from its cache first, so an unversioned script
+    stays outdated on the first page load after an upgrade.
+    """
+    url = url_for('indi_allsky.static', filename=filename)
+    try:
+        modified = Path(bp_allsky.static_folder, filename).stat().st_mtime_ns
+    except OSError:
+        return url
+    return '{0:s}?v={1:d}'.format(url, modified)
+
+
 def _visible_asi676mc_cameras():
     """Return visible local records whose current identity is ASI676MC."""
     visible_cameras = IndiAllSkyDbCameraTable.query\

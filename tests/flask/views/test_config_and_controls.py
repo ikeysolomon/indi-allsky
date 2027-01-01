@@ -944,6 +944,31 @@ def test_config_page_provides_csrf_token_accepted_by_preview_endpoint(flask_app,
         assert accepted.get_json() == {'ready': False}
 
 
+def test_config_page_script_urls_change_when_scripts_are_updated(flask_app, config_db, tmp_path):
+    scripts = (
+        'sensor-slots.js', 'indi-allsky-tabs.js', 'indi-allsky-composition-preview.js',
+        'indi-allsky-composition-controls.js', 'indi-allsky-image-label-preview.js',
+    )
+    (tmp_path / 'js').mkdir()
+    client = flask_app.test_client()
+
+    def get_script_urls(modified):
+        for script in scripts:
+            (tmp_path / 'js' / script).touch()
+            os.utime(tmp_path / 'js' / script, (modified, modified))
+        with patch.dict(flask_app.config, {'LOGIN_DISABLED': True}), \
+             patch('indi_allsky.flask.views.current_user') as mock_user, \
+             patch('indi_allsky.flask.views.bp_allsky._static_folder', str(tmp_path)):
+            mock_user.is_admin = True
+            mock_user.username = 'admin'
+            page_html = client.get('/indi-allsky/config?camera_id=1').get_data(as_text=True)
+        return [re.search(re.escape(script) + r'\?v=\d+', page_html).group(0) for script in scripts]
+
+    before = get_script_urls(1000)
+    after = get_script_urls(2000)
+    assert all(old != new for old, new in zip(before, after))
+
+
 def test_ajax_config_view_success_and_reload(flask_app, config_db):
     client = flask_app.test_client()
     valid_payload = get_base_payload()

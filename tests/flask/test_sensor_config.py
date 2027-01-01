@@ -148,19 +148,7 @@ def test_i2c_sensor_validation_without_pin(flask_app):
         assert not form.TEMP_SENSOR__A_CLASSNAME.errors
 
 
-def test_spi_and_dht_sensor_validation_requires_pin(flask_app, monkeypatch):
-    monkeypatch.setitem(sys.modules, 'board', types.SimpleNamespace(D5=5, D6=6))
-    with flask_app.test_request_context():
-        data = _get_dummy_form_data()
-        data['TEMP_SENSOR__A_CLASSNAME'] = 'blinka_temp_sensor_bme280_spi'
-        data['TEMP_SENSOR__A_PIN_1'] = ''
-
-        form = IndiAllskyConfigForm(data=data)
-        form.validate()
-        assert 'PIN must be defined' in form.TEMP_SENSOR__A_PIN_1.errors
-
-
-@pytest.mark.parametrize('letter, index', [('A', 10), ('F', 55), ('Z', 58)])
+@pytest.mark.parametrize('letter, index', [('A', 10), ('F', 55), ('G', 11), ('Z', 57)])
 def test_mlx_cloud_and_ambient_choices_initialize_and_render(flask_app, letter, index):
     with flask_app.test_request_context():
         data = _get_dummy_form_data()
@@ -183,7 +171,22 @@ def test_mlx_cloud_and_ambient_choices_initialize_and_render(flask_app, letter, 
         for field in (cloud_field, ground_field, form.FAN__TEMP_USER_VAR_SLOT):
             assert field.validate(form)
             assert all(isinstance(choice, tuple) for group in field.choices.values() for choice in group)
-            assert f'value="{slot}"' in field()
+            rendered = field()
+            if field is not form.FAN__TEMP_USER_VAR_SLOT:
+                assert '<optgroup label="Auto">' in rendered
+            assert f'value="{slot}"' in rendered
+
+
+def test_spi_and_dht_sensor_validation_requires_pin(flask_app, monkeypatch):
+    monkeypatch.setitem(sys.modules, 'board', types.SimpleNamespace(D5=5, D6=6))
+    with flask_app.test_request_context():
+        data = _get_dummy_form_data()
+        data['TEMP_SENSOR__A_CLASSNAME'] = 'blinka_temp_sensor_bme280_spi'
+        data['TEMP_SENSOR__A_PIN_1'] = ''
+
+        form = IndiAllskyConfigForm(data=data)
+        form.validate()
+        assert 'PIN must be defined' in form.TEMP_SENSOR__A_PIN_1.errors
 
 
 @pytest.mark.parametrize('letter', ['A', 'G', 'Z'])

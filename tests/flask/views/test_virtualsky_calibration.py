@@ -12,6 +12,7 @@ import pytest
 from flask_sqlalchemy import SQLAlchemy
 
 from indi_allsky.exceptions import ConfigSaveException
+from indi_allsky import cloudiness_constants
 from indi_allsky.lens_solver.calibration import displacement
 from indi_allsky.moon_sky import MoonSkyGuide, alignment_values
 from indi_allsky.sensor_slots import SENSOR_DEFAULTS
@@ -135,6 +136,8 @@ def config_store(endpoint):
                  OrderedDict=OrderedDict, Path=Path, app=app, datetime=datetime,
                  timezone=timezone, ConfigSaveException=ConfigSaveException,
                  IndiAllSkyDbUserTable=MagicMock(), SENSOR_DEFAULTS=SENSOR_DEFAULTS)
+    scope.update({name: value for name, value in vars(cloudiness_constants).items()
+                  if name.startswith('CLOUDINESS_')})
     exec(compile(tree, str(path), 'exec'), scope)
     cls = scope['IndiAllSkyConfig']
     # Keep the real save, validation, encryption and reload paths. Only replace

@@ -1,4 +1,5 @@
 import time
+import math
 import signal
 import traceback
 import logging
@@ -11,6 +12,7 @@ from multiprocessing import Process
 
 from . import constants
 from .worker_init import configure_worker_logging
+from .cloudiness_sensor import record_sensor_read_times
 
 from .devices import generic as indi_allsky_gpios
 from .devices import dew_heaters
@@ -21,54 +23,51 @@ from .devices.exceptions import DeviceControlException
 logger = logging.getLogger('indi_allsky')
 
 
-def _write_sensor_data(values, sensor, sensor_data, ambiguous_alias_slots):
-    """Write a complete sensor result while the shared values lock is held.
+def _map_sensor_readings(sensor, sensor_data, values, ambiguous_alias_slots, track_freshness=False):
+    """Write sensor readings and optionally return finite mapped channel offsets.
 
-    Convert all supplied values before changing the array so a malformed reading
-    cannot leave a mixture of old and new values in the sensor's assigned slots.
-    Return the number of primary sensor readings written.
+    The caller must hold the shared values lock.
     """
-    ancillary_slots = (
-        ('dew_point', constants.SENSOR_USER_DEW_POINT),
-        ('frost_point', constants.SENSOR_USER_FROST_POINT),
-        ('heat_index', constants.SENSOR_USER_HEAT_INDEX),
-        ('wind_degrees', constants.SENSOR_USER_WIND_DIR),
-        ('sqm_mag', constants.SENSOR_USER_SENSOR_SQM_MAG),
-        ('rain', constants.SENSOR_USER_RAIN),
+    valid_offsets = []
+    if sensor_data.get('dew_point') is not None:
+        values[constants.SENSOR_USER_DEW_POINT] = float(sensor_data['dew_point'])
+
+    if sensor_data.get('frost_point') is not None:
+        values[constants.SENSOR_USER_FROST_POINT] = float(sensor_data['frost_point'])
+
+    if sensor_data.get('heat_index') is not None:
+        values[constants.SENSOR_USER_HEAT_INDEX] = float(sensor_data['heat_index'])
+
+    if sensor_data.get('wind_degrees') is not None:
+        values[constants.SENSOR_USER_WIND_DIR] = float(sensor_data['wind_degrees'])
+
+    if sensor_data.get('sqm_mag') is not None:
+        values[constants.SENSOR_USER_SENSOR_SQM_MAG] = float(sensor_data['sqm_mag'])
+
+    if sensor_data.get('rain') is not None:
+        values[constants.SENSOR_USER_RAIN] = float(sensor_data['rain'])
+
+    for key, alias_slot in (
         ('wind_speed', constants.SENSOR_USER_WIND_SPEED),
         ('rain_rate', constants.SENSOR_USER_RAIN_RATE),
         ('rain_24h', constants.SENSOR_USER_RAIN_24H),
-    )
-    writes = [(index, float(sensor_data[key])) for key, index in ancillary_slots
-              if sensor_data.get(key) is not None and index not in ambiguous_alias_slots]
-    readings = [
-        float('nan') if value is None else float(value)
-        for value in sensor_data['data']
-    ]
-    writes.extend((sensor.slot + offset, value) for offset, value in enumerate(readings))
+    ):
+        if sensor_data.get(key) is not None and alias_slot not in ambiguous_alias_slots:
+            values[alias_slot] = float(sensor_data[key])
 
-    for index, value in writes:
-        values[index] = value
+    for i, v in enumerate(sensor_data['data']):
+        if v is None:
+            values[sensor.slot + i] = float('nan')
+        else:
+            try:
+                reading = float(v)
+                values[sensor.slot + i] = reading
+                if track_freshness and math.isfinite(reading):
+                    valid_offsets.append(i)
+            except (TypeError, ValueError):
+                values[sensor.slot + i] = float('nan')
 
-    return len(readings)
-
-
-def _record_sensor_read_times(read_times, sensor, read_count):
-    """Mark which slots received fresh values during this sensor update.
-
-    The caller must hold the sensor values lock. A zero timestamp invalidates unused
-    or missing readings, preventing an earlier value from being treated as current
-    after a partial update.
-    """
-    if read_times is None:
-        return
-
-    read_time = time.monotonic()
-    for offset in range(sensor.METADATA['count']):
-        index = sensor.slot + offset
-        if 0 <= index < len(read_times):
-            read_times[index] = read_time if offset < read_count else 0.0
-
+    return tuple(valid_offsets)
 
 
 ### lgpio module appears to not be thread safe when using with multiprocessing
@@ -96,6 +95,7 @@ class SensorWorker(Process):
 
         self.sensors_temp_av = sensors_temp_av
         self.sensors_user_av = sensors_user_av
+        # Optional cloudiness-only timestamps; None keeps the standard worker path unchanged.
         self.sensors_user_read_time_av = sensors_user_read_time_av
         self.astro_av = astro_av
         self.night_av = night_av
@@ -491,8 +491,9 @@ class SensorWorker(Process):
 
 
     def update_sensors(self):
-        # Older callers and test doubles may not provide the optional freshness buffer.
-        # Read the actual instance attribute; MagicMock fabricates missing attributes on access.
+        # This array is supplied only when cloudiness is enabled. With None, skip
+        # freshness conversion and timestamp writes so ordinary sensor updates stay unchanged.
+        # Use the instance dictionary because MagicMock fabricates missing attributes.
         sensor_read_times = vars(self).get('sensors_user_read_time_av')
 
         # Count named aliases so a failed sensor only invalidates aliases it owns exclusively.
@@ -512,34 +513,25 @@ class SensorWorker(Process):
         # update sensor readings
         for sensor in self.sensors:
             read_times_recorded = False
-            conversion_error = False
             try:
                 sensor_data = sensor.update()
-
-                with self.sensors_user_av.get_lock():
-                    read_count = 0
-                    try:
-                        read_count = _write_sensor_data(self.sensors_user_av, sensor, sensor_data, ambiguous_alias_slots)
-                    except (TypeError, ValueError, OverflowError) as e:
-                        # _write_sensor_data converts every field before writing any of
-                        # them. Preserve previous values; the finally block marks them stale.
-                        conversion_error = True
-                        logger.exception(
-                            'Invalid sensor reading on %s: %s', getattr(sensor, 'name', 'unknown'), str(e),
-                        )
-                        raise
-                    finally:
-                        if sensor_read_times is not None:
-                            # Same lock acquisition as the values, so snapshots never pair a new value with a stale timestamp.
-                            _record_sensor_read_times(sensor_read_times, sensor, read_count)
-                            read_times_recorded = True
-                read_errors = vars(self).get('_sensor_read_errors', {})
+                read_errors = getattr(self, '_sensor_read_errors', {})
                 previous_error = read_errors.pop(id(sensor), None)
                 if previous_error is not None:
                     logger.info(
                         '[%s] Sensor read recovered after: %s',
                         getattr(sensor, 'name', 'unknown'), previous_error,
                     )
+
+                with self.sensors_user_av.get_lock():
+                    valid_offsets = _map_sensor_readings(
+                        sensor, sensor_data, self.sensors_user_av, ambiguous_alias_slots,
+                        track_freshness=sensor_read_times is not None,
+                    )
+                    if sensor_read_times is not None:
+                        # Freshness comes from the channels the mapper actually wrote.
+                        record_sensor_read_times(sensor_read_times, sensor, valid_offsets)
+                        read_times_recorded = True
             except SensorReadException as e:
                 error_key = (type(e), str(e))
                 read_errors = vars(self).get('_sensor_read_errors')
@@ -559,7 +551,7 @@ class SensorWorker(Process):
                         if alias_counts.get(alias_slot, 0) == 1:
                             self.sensors_user_av[alias_slot] = float('nan')
                     if sensor_read_times is not None:
-                        _record_sensor_read_times(sensor_read_times, sensor, 0)
+                        record_sensor_read_times(sensor_read_times, sensor, 0)
                         read_times_recorded = True
             except OSError as e:
                 # IOError is an alias of OSError on supported Python versions.
@@ -574,21 +566,19 @@ class SensorWorker(Process):
                         if alias_counts.get(alias_slot, 0) == 1:
                             self.sensors_user_av[alias_slot] = float('nan')
                     if sensor_read_times is not None:
-                        _record_sensor_read_times(sensor_read_times, sensor, 0)
+                        record_sensor_read_times(sensor_read_times, sensor, 0)
                         read_times_recorded = True
             except IndexError as e:
                 logger.error('Sensor slot error: {0:s}'.format(str(e)))
             except Exception as e:
-                # Keep the worker resilient to sensor.update() failures, but surface
-                # malformed values returned by a sensor after atomic conversion fails.
+                # Keep the worker resilient to sensor.update() failures and unexpected
+                # errors while converting sensor data.
                 logger.exception('Sensor update exception on %s: %s', getattr(sensor, 'name', 'unknown'), str(e))
-                if conversion_error:
-                    raise
             finally:
                 if not read_times_recorded and sensor_read_times is not None:
                     # sensor.update() failed before any value was written; only invalidate.
                     with self.sensors_user_av.get_lock():
-                        _record_sensor_read_times(sensor_read_times, sensor, 0)
+                        record_sensor_read_times(sensor_read_times, sensor, 0)
 
 
     def check_dew_heater_thresholds(self):

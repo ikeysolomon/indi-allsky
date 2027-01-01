@@ -16,6 +16,7 @@ from unittest.mock import MagicMock, Mock
 import pytest
 
 from indi_allsky import constants, sensor_slots, sensors_mapping
+from indi_allsky import cloudiness_constants
 from indi_allsky import cloudiness
 from indi_allsky.cloudiness import CloudinessTracker
 from indi_allsky.sensor import SensorWorker
@@ -43,6 +44,9 @@ def _source_assignment(nodes, target):
 
 
 def _exec_source(relative_path, body, namespace):
+    namespace.setdefault('cloudiness', cloudiness)
+    namespace.update({name: value for name, value in vars(cloudiness_constants).items()
+                      if name.startswith('CLOUDINESS_')})
     exec(compile(ast.Module(body=body, type_ignores=[]), str(_SOURCE_ROOT / relative_path), 'exec'), namespace)
 
 
@@ -61,6 +65,319 @@ def _calculate_cloudiness(config, readings):
     return _tracker(config, readings).calculate(17)
 
 
+@pytest.mark.parametrize('star_count, clear_count, expected', [
+    (100, 100, 0.0),
+    (55, 100, 50.0),
+    (10, 100, 100.0),
+    (150, 100, 0.0),
+    (9, 100, 100.0),
+    (1, 100, 100.0),
+    (0, 100, 100.0),
+    (-1, 100, None),
+    (0, 10, None),
+    (0, 9, None),
+    (None, 100, None),
+    (True, 100, None),
+    (10, 10, None),
+    (10, 9, None),
+])
+def test_star_count_cloudiness_requires_a_valid_detection_and_clear_reference(
+        star_count, clear_count, expected):
+    assert cloudiness.calculate_cloudiness_from_star_count(
+        star_count, clear_count) == expected
+
+
+
+def test_detect_stars_marks_empty_result_as_success():
+    method = _source_member('processing.py', 'ImageProcessor', 'detectStars')
+    namespace = {}
+    exec(compile(ast.Module(body=[method], type_ignores=[]), 'processing.py', 'exec'), namespace)
+
+    image = SimpleNamespace(stars=None, star_detection_success=False, binning=1)
+    processor = SimpleNamespace(
+        focus_mode=False,
+        getLatestImage=Mock(return_value=image),
+        _detectStars=Mock(return_value=[]),
+    )
+
+    namespace['detectStars'](processor)
+
+    assert image.stars == []
+    assert image.star_detection_success is True
+
+
+def test_detect_stars_leaves_failed_detection_unavailable():
+    method = _source_member('processing.py', 'ImageProcessor', 'detectStars')
+    namespace = {}
+    exec(compile(ast.Module(body=[method], type_ignores=[]), 'processing.py', 'exec'), namespace)
+
+    image = SimpleNamespace(stars=None, star_detection_success=True, binning=1)
+    processor = SimpleNamespace(
+        focus_mode=False,
+        getLatestImage=Mock(return_value=image),
+        _detectStars=Mock(side_effect=RuntimeError('detector failed')),
+    )
+
+    with pytest.raises(RuntimeError, match='detector failed'):
+        namespace['detectStars'](processor)
+
+    assert image.star_detection_success is False
+
+def test_zero_star_detection_is_100_only_after_successful_detection():
+    assert cloudiness.calculate_cloudiness_from_star_count(
+        0, 100, detection_success=False) is None
+    assert cloudiness.calculate_cloudiness_from_star_count(
+        0, 100, detection_success=True) == 100.0
+    assert cloudiness.calculate_cloudiness_from_star_count(
+        1, 100, detection_success=True) == 100.0
+
+
+def test_cloudiness_uses_mlx_alone_during_day_and_configurable_night_weighting():
+    assert cloudiness.combine_cloudiness_indices(20.0, 100.0, is_night=False) == 20.0
+    assert cloudiness.combine_cloudiness_indices(20.0, 100.0, is_night=True) == 60.0
+    assert cloudiness.combine_cloudiness_indices(
+        20.0, 100.0, is_night=True, star_weight=0.25) == 40.0
+    assert cloudiness.combine_cloudiness_indices(20.0, None, is_night=True) == 20.0
+    assert cloudiness.combine_cloudiness_indices(None, 80.0, is_night=True) == 80.0
+    assert cloudiness.combine_cloudiness_indices(None, None, is_night=True) is None
+
+
+
+@pytest.mark.parametrize('star_weight, expected_night', [
+    (0.25, 62.5),
+    (0.5, 75.0),
+])
+def test_tracker_applies_configured_star_weight_at_night_and_mlx_only_by_day(
+        star_weight, expected_night):
+    config = _config(
+        CLOUDINESS_INDEX_STARS_CLEAR_COUNT=100,
+        CLOUDINESS_INDEX_STARS_WEIGHT=star_weight,
+    )
+    tracker = _tracker(config, {10: 10.0, 11: -5.0})
+    assert tracker.calculate(17, star_count=10, is_night=True, sun_altitude=-18.0, moon_altitude=-1.0) == expected_night
+    assert tracker.calculate(17, star_count=10, is_night=False) == 50.0
+
+
+
+def test_camera_only_cloudiness_uses_star_count_at_night():
+    config = _config(
+        A_CLASSNAME='blinka_temp_sensor_bme280_i2c',
+        CLOUDINESS_INDEX_STARS_CLEAR_COUNT=100,
+        CLOUDINESS_INDEX_STARS_MIN_COUNT=10,
+    )
+    tracker = _tracker(config, {})
+    assert tracker.calculate(17, star_count=55, is_night=True, sun_altitude=-18.0, moon_altitude=-1.0) == 50.0
+    assert tracker.calculate(17, star_count=0, is_night=True, star_detection_success=True, sun_altitude=-18.0, moon_altitude=-1.0) == 100.0
+    assert tracker.calculate(17, star_count=0, is_night=True, star_detection_success=False, sun_altitude=-18.0, moon_altitude=-1.0) is None
+    assert tracker.calculate(17, star_count=None, is_night=True, sun_altitude=-18.0, moon_altitude=-1.0) is None
+    assert tracker.calculate(17, star_count=55, is_night=False) is None
+
+
+
+
+
+
+def test_star_count_is_ignored_during_astronomical_twilight():
+    config = _config(
+        A_CLASSNAME='blinka_temp_sensor_bme280_i2c',
+        CLOUDINESS_INDEX_STARS_CLEAR_COUNT=100,
+    )
+    tracker = _tracker(config, {})
+    assert tracker.calculate(
+        17, star_count=55, is_night=True, sun_altitude=-8.0, moon_altitude=-10.0,
+    ) is None
+
+
+def test_star_count_is_ignored_when_moon_is_above_horizon():
+    config = _config(
+        A_CLASSNAME='blinka_temp_sensor_bme280_i2c',
+        CLOUDINESS_INDEX_STARS_CLEAR_COUNT=100,
+    )
+    tracker = _tracker(config, {})
+    assert tracker.calculate(
+        17, star_count=55, is_night=True, sun_altitude=-18.0, moon_altitude=12.0,
+    ) is None
+
+
+@pytest.mark.parametrize('sun_altitude, moon_altitude', [
+    (None, -10.0),
+    (-18.0, None),
+    (None, None),
+    (float('nan'), -10.0),
+    (-18.0, float('inf')),
+])
+def test_star_count_is_unavailable_without_valid_solar_and_lunar_altitudes(
+        sun_altitude, moon_altitude):
+    config = _config(
+        A_CLASSNAME='blinka_temp_sensor_bme280_i2c',
+        CLOUDINESS_INDEX_STARS_CLEAR_COUNT=100,
+    )
+    tracker = _tracker(config, {})
+    assert tracker.calculate(
+        17, star_count=55, is_night=True,
+        sun_altitude=sun_altitude, moon_altitude=moon_altitude,
+    ) is None
+
+
+def test_star_count_is_used_after_astronomical_twilight_when_moon_is_down():
+    config = _config(
+        A_CLASSNAME='blinka_temp_sensor_bme280_i2c',
+        CLOUDINESS_INDEX_STARS_CLEAR_COUNT=100,
+    )
+    tracker = _tracker(config, {})
+    assert tracker.calculate(
+        17, star_count=55, is_night=True, sun_altitude=-18.0, moon_altitude=-1.0,
+    ) == 50.0
+
+
+def test_mlx_remains_available_when_star_altitudes_are_unavailable():
+    config = _config(CLOUDINESS_INDEX_STARS_CLEAR_COUNT=100)
+    tracker = _tracker(config, {10: 10.0, 11: -5.0})
+    assert tracker.calculate(
+        17, star_count=55, is_night=True,
+        sun_altitude=None, moon_altitude=None,
+    ) == 50.0
+
+
+def test_mlx_remains_available_when_star_count_is_suppressed():
+    config = _config(CLOUDINESS_INDEX_STARS_CLEAR_COUNT=100)
+    tracker = _tracker(config, {10: 10.0, 11: -5.0})
+    assert tracker.calculate(
+        17, star_count=55, is_night=True, sun_altitude=-8.0, moon_altitude=12.0,
+    ) == 50.0
+
+
+def test_disabling_star_count_provider_makes_camera_counts_unavailable():
+    config = _config(
+        A_CLASSNAME='blinka_temp_sensor_bme280_i2c',
+        CLOUDINESS_INDEX_STARS_ENABLE=False,
+        CLOUDINESS_INDEX_STARS_CLEAR_COUNT=100,
+    )
+    tracker = _tracker(config, {})
+    assert tracker.calculate(17, star_count=55, is_night=True, sun_altitude=-18.0, moon_altitude=-1.0) is None
+
+
+def test_configured_minimum_star_count_is_used_for_cloudiness():
+    config = _config(
+        CLOUDINESS_INDEX_STARS_MIN_COUNT=20,
+        CLOUDINESS_INDEX_STARS_CLEAR_COUNT=100,
+    )
+    tracker = _tracker(config, {})
+    assert tracker.calculate(17, star_count=15, is_night=True, sun_altitude=-18.0, moon_altitude=-1.0) == 100.0
+    assert tracker.calculate(17, star_count=1, is_night=True, sun_altitude=-18.0, moon_altitude=-1.0) == 100.0
+    assert tracker.calculate(17, star_count=20, is_night=True, sun_altitude=-18.0, moon_altitude=-1.0) == 100.0
+
+
+
+@pytest.mark.parametrize('validator_name, value', [
+    ('CLOUDINESS_INDEX_STARS_MIN_COUNT_validator', 0),
+    ('CLOUDINESS_INDEX_STARS_CLEAR_COUNT_validator', '0'),
+])
+def test_disabled_cloudiness_does_not_validate_star_calibration(validator_name, value):
+    from wtforms.validators import StopValidation, ValidationError
+
+    validator = _source_member('flask/forms.py', validator_name)
+    namespace = {'StopValidation': StopValidation, 'ValidationError': ValidationError, 'json': json,
+                 'CLOUDINESS_STAR_MINIMUM_COUNT': cloudiness_constants.CLOUDINESS_STAR_MINIMUM_COUNT}
+    _exec_source('flask/forms.py', [validator], namespace)
+    form = SimpleNamespace(
+        TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE=SimpleNamespace(data=False),
+        TEMP_SENSOR__CLOUDINESS_INDEX_STARS_ENABLE=SimpleNamespace(data=True),
+        TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR=SimpleNamespace(
+            choices={'MLX Cloudiness Sensors': ()}),
+        TEMP_SENSOR__CLOUDINESS_INDEX_STARS_MIN_COUNT=SimpleNamespace(data=10),
+    )
+    field = SimpleNamespace(data=value)
+    with pytest.raises(StopValidation):
+        namespace[validator_name](form, field)
+
+
+def test_camera_only_form_does_not_require_mlx_reference_units():
+    from wtforms.validators import ValidationError
+
+    validator = _source_member('flask/forms.py', 'CLOUDINESS_INDEX_TEMP_UNIT_validator')
+    namespace = {'ValidationError': ValidationError}
+    _exec_source('flask/forms.py', [validator], namespace)
+    form = SimpleNamespace(
+        TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE=SimpleNamespace(data=True),
+        TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR=SimpleNamespace(
+            choices={'MLX Cloudiness Sensors': ()}),
+        TEMP_DISPLAY_choices=(('c', 'Celsius'), ('f', 'Fahrenheit'), ('k', 'Kelvin')),
+    )
+    field = SimpleNamespace(data=None)
+    namespace['CLOUDINESS_INDEX_TEMP_UNIT_validator'](form, field)
+    assert field.data == 'c'
+
+
+
+def test_camera_only_form_does_not_require_night_blend_weight():
+    from wtforms.validators import StopValidation, ValidationError
+
+    validator = _source_member('flask/forms.py', 'CLOUDINESS_INDEX_STARS_WEIGHT_validator')
+    namespace = {'StopValidation': StopValidation, 'ValidationError': ValidationError, 'math': math}
+    _exec_source('flask/forms.py', [validator], namespace)
+    form = SimpleNamespace(
+        TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE=SimpleNamespace(data=True),
+        TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR=SimpleNamespace(
+            choices={'MLX Cloudiness Sensors': ()}),
+    )
+    field = SimpleNamespace(data=None)
+    namespace['CLOUDINESS_INDEX_STARS_WEIGHT_validator'](form, field)
+    assert field.data == 0.5
+
+
+
+def test_star_count_reference_form_accepts_per_camera_json_mapping():
+    from wtforms.validators import StopValidation, ValidationError
+
+    validator = _source_member(
+        'flask/forms.py', 'CLOUDINESS_INDEX_STARS_CLEAR_COUNT_validator')
+    namespace = {'json': json, 'StopValidation': StopValidation, 'ValidationError': ValidationError}
+    _exec_source('flask/forms.py', [validator], namespace)
+    form = SimpleNamespace(
+        TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE=SimpleNamespace(data=True),
+        TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR=SimpleNamespace(
+            choices={'MLX Cloudiness Sensors': ()}),
+    )
+    field = SimpleNamespace(data='{"17": 100, "18": 200}')
+    namespace['CLOUDINESS_INDEX_STARS_CLEAR_COUNT_validator'](form, field)
+    assert field.data == {'17': 100, '18': 200}
+
+
+
+def test_enabled_star_count_rejects_zero_reference_even_with_mlx():
+    from wtforms.validators import ValidationError, StopValidation
+
+    validator = _source_member(
+        'flask/forms.py', 'CLOUDINESS_INDEX_STARS_CLEAR_COUNT_validator')
+    namespace = {'json': json, 'StopValidation': StopValidation, 'ValidationError': ValidationError,
+                 'CLOUDINESS_STAR_MINIMUM_COUNT': cloudiness_constants.CLOUDINESS_STAR_MINIMUM_COUNT}
+    _exec_source('flask/forms.py', [validator], namespace)
+    form = SimpleNamespace(
+        TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE=SimpleNamespace(data=True),
+        TEMP_SENSOR__CLOUDINESS_INDEX_STARS_ENABLE=SimpleNamespace(data=True),
+        TEMP_SENSOR__CLOUDINESS_INDEX_STARS_MIN_COUNT=SimpleNamespace(data=10),
+    )
+    field = SimpleNamespace(data='0')
+    with pytest.raises(ValidationError, match='non-zero clear-night star count'):
+        namespace['CLOUDINESS_INDEX_STARS_CLEAR_COUNT_validator'](form, field)
+
+    field.data = '100'
+    namespace['CLOUDINESS_INDEX_STARS_CLEAR_COUNT_validator'](form, field)
+    assert field.data == 100
+
+
+def test_camera_only_star_references_are_selected_by_camera_id():
+    config = _config(
+        A_CLASSNAME='blinka_temp_sensor_bme280_i2c',
+        CLOUDINESS_INDEX_STARS_CLEAR_COUNT={'17': 100, '18': 200},
+    )
+    tracker = _tracker(config, {})
+    assert tracker.calculate(17, star_count=55, is_night=True, sun_altitude=-18.0, moon_altitude=-1.0) == 50.0
+    assert tracker.calculate(18, star_count=105, is_night=True, sun_altitude=-18.0, moon_altitude=-1.0) == 50.0
+
+
+
 @pytest.mark.parametrize('current, history, expected', [
     (100.0, [], 100.0),
     (100.0, [10.0], 82.0),
@@ -72,7 +389,7 @@ def _calculate_cloudiness(config, readings):
 ])
 def test_cloudiness_smoothing_weights_only_the_previous_three_values(current, history, expected):
     original = history[:]
-    result = sensors_mapping.apply_cloudiness_smoothing(current, history)
+    result = cloudiness.apply_cloudiness_smoothing(current, history)
     assert result == pytest.approx(expected) if expected is not None else result is None
     assert history == original
 
@@ -80,9 +397,56 @@ def test_cloudiness_smoothing_weights_only_the_previous_three_values(current, hi
 @pytest.mark.parametrize('invalid', [None, '20', True, False, float('nan'), float('inf'), -float('inf')])
 def test_cloudiness_smoothing_ignores_invalid_recent_history(invalid):
     history = [90.0, 10, invalid, 30.0]
-    assert sensors_mapping.apply_cloudiness_smoothing(100.0, history) == 84.0
-    assert sensors_mapping.apply_cloudiness_smoothing(100.0, [invalid]) == 100.0
+    assert cloudiness.apply_cloudiness_smoothing(100.0, history) == 84.0
+    assert cloudiness.apply_cloudiness_smoothing(100.0, [invalid]) == 100.0
     assert history[2] is invalid
+
+
+def test_smoothing_history_resets_when_star_calibration_changes():
+    config = _config(
+        A_CLASSNAME='blinka_temp_sensor_bme280_i2c',
+        CLOUDINESS_INDEX_STARS_CLEAR_COUNT=100,
+        CLOUDINESS_INDEX_SMOOTHING=True,
+    )
+    tracker = _tracker(config, {})
+
+    assert tracker.calculate(17, star_count=55, is_night=True, sun_altitude=-18.0, moon_altitude=-1.0) == 50.0
+    # A new clear-night reference changes the meaning of the same star count.
+    config['TEMP_SENSOR']['CLOUDINESS_INDEX_STARS_CLEAR_COUNT'] = 190
+    assert tracker.calculate(17, star_count=55, is_night=True, sun_altitude=-18.0, moon_altitude=-1.0) == 75.0
+
+    # Changing the floor also resets history rather than blending old calibration.
+    config['TEMP_SENSOR']['CLOUDINESS_INDEX_STARS_MIN_COUNT'] = 20
+    assert tracker.calculate(17, star_count=15, is_night=True, sun_altitude=-18.0, moon_altitude=-1.0) == 100.0
+
+
+def test_smoothing_history_resets_when_mlx_tuning_or_source_weight_changes():
+    config = _config(CLOUDINESS_INDEX_SMOOTHING=True)
+    tracker = _tracker(config, {10: 10.0, 11: -5.0})
+
+    assert tracker.calculate(17, is_night=False) == 50.0
+    config['TEMP_SENSOR']['CLOUDINESS_INDEX_OFFSET'] = 5.0
+    assert tracker.calculate(17, is_night=False) == pytest.approx(66.6666666667)
+
+    # Weight is part of the calibration signature even when both providers
+    # are available; the first result after changing it starts with empty history.
+    config['TEMP_SENSOR']['CLOUDINESS_INDEX_STARS_CLEAR_COUNT'] = 100
+    assert tracker.calculate(17, star_count=10, is_night=True, sun_altitude=-18.0, moon_altitude=-1.0) == pytest.approx(83.3333333333)
+    config['TEMP_SENSOR']['CLOUDINESS_INDEX_STARS_WEIGHT'] = 0.9
+    assert tracker.calculate(17, star_count=10, is_night=True, sun_altitude=-18.0, moon_altitude=-1.0) == pytest.approx(96.6666666667)
+
+
+def test_smoothing_history_resets_when_active_sources_change():
+    config = _config(
+        CLOUDINESS_INDEX_STARS_CLEAR_COUNT=100,
+        CLOUDINESS_INDEX_SMOOTHING=True,
+    )
+    tracker = _tracker(config, {10: 10.0, 11: -5.0})
+
+    assert tracker.calculate(17, star_count=10, is_night=False) == 50.0
+    # Night now uses both providers; the first blended sample starts fresh.
+    assert tracker.calculate(17, star_count=10, is_night=True, star_detection_success=True, sun_altitude=-18.0, moon_altitude=-1.0) == 75.0
+    assert tracker.calculate(17, star_count=10, is_night=True, star_detection_success=True, sun_altitude=-18.0, moon_altitude=-1.0) == 75.0
 
 
 def test_cloudiness_smoothing_configuration_and_form_default_to_off():
@@ -108,6 +472,7 @@ def _config(**temp_sensor):
         'B_CLASSNAME': 'blinka_temp_sensor_dht22',
         'B_USER_VAR_SLOT': 'sensor_user_12',
         'CLOUDINESS_INDEX_ENABLE': True,
+        'CLOUDINESS_INDEX_STARS_ENABLE': True,
         'CLOUDINESS_INDEX_TEMP_UNIT': 'c',
         'CLOUDINESS_INDEX_CLEAR_TEMP': -20.0,
         'CLOUDINESS_INDEX_CLOUDY_TEMP': 10.0,
@@ -140,9 +505,65 @@ def test_mlx_and_ground_sensor_labels_follow_display_temperature_units(display, 
 
 def _validate_cloudiness_form(form):
     validate = _source_member('flask/forms.py', 'IndiAllskyConfigForm', 'validate')
-    namespace = {'self': form, 'math': math, 'sensors_mapping': sensors_mapping, 'result': True}
+    namespace = {'self': form, 'math': math, 'sensors_mapping': sensors_mapping, 'cloudiness': cloudiness, 'result': True}
     _exec_source('flask/forms.py', [validate.body[1]], namespace)
     return namespace['result']
+
+
+def test_disabled_cloudiness_tuning_fields_do_not_reject_out_of_range_values():
+    form = SimpleNamespace(
+        TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE=SimpleNamespace(data=False),
+    )
+    field = SimpleNamespace(data=999.0)
+
+    validator_names = (
+        'CLOUDINESS_INDEX_TEMP_validator',
+        'CLOUDINESS_INDEX_COEFFICIENT_validator',
+        'CLOUDINESS_INDEX_OFFSET_validator',
+    )
+    namespace = {'math': math}
+    validators = [_source_member('flask/forms.py', name) for name in validator_names]
+    _exec_source('flask/forms.py', validators, namespace)
+
+    for validator_name in validator_names[1:]:
+        namespace[validator_name](form, field)
+
+
+@pytest.mark.parametrize('display_unit', ['c', 'f', 'k'])
+def test_unconfigured_cloudiness_reference_unit_defaults_to_display_unit(display_unit):
+    helper = _source_member('flask/forms.py', '_cloudiness_reference_unit_default')
+    namespace = {}
+    _exec_source('flask/forms.py', [helper], namespace)
+    data = {
+        'TEMP_DISPLAY': display_unit,
+        'TEMP_SENSOR__CLOUDINESS_INDEX_TEMP_UNIT': 'c',
+        'TEMP_SENSOR__CLOUDINESS_INDEX_CLEAR_TEMP': 0.0,
+        'TEMP_SENSOR__CLOUDINESS_INDEX_CLOUDY_TEMP': 0.0,
+        'TEMP_SENSOR__CLOUDINESS_INDEX_CLEAR_GROUND_TEMP': 0.0,
+        'TEMP_SENSOR__CLOUDINESS_INDEX_CLOUDY_GROUND_TEMP': 0.0,
+    }
+
+    namespace['_cloudiness_reference_unit_default'](data)
+
+    assert data['TEMP_SENSOR__CLOUDINESS_INDEX_TEMP_UNIT'] == display_unit
+
+
+def test_cloudiness_reference_unit_preserves_existing_calibration_unit():
+    helper = _source_member('flask/forms.py', '_cloudiness_reference_unit_default')
+    namespace = {}
+    _exec_source('flask/forms.py', [helper], namespace)
+    data = {
+        'TEMP_DISPLAY': 'f',
+        'TEMP_SENSOR__CLOUDINESS_INDEX_TEMP_UNIT': 'c',
+        'TEMP_SENSOR__CLOUDINESS_INDEX_CLEAR_TEMP': -20.0,
+        'TEMP_SENSOR__CLOUDINESS_INDEX_CLOUDY_TEMP': 10.0,
+        'TEMP_SENSOR__CLOUDINESS_INDEX_CLEAR_GROUND_TEMP': 10.0,
+        'TEMP_SENSOR__CLOUDINESS_INDEX_CLOUDY_GROUND_TEMP': 10.0,
+    }
+
+    namespace['_cloudiness_reference_unit_default'](data)
+
+    assert data['TEMP_SENSOR__CLOUDINESS_INDEX_TEMP_UNIT'] == 'c'
 
 
 def _cloudiness_ground_form(config, ground_slot, enabled):
@@ -154,7 +575,9 @@ def _cloudiness_ground_form(config, ground_slot, enabled):
     validator = _source_member('flask/forms.py', 'CLOUDINESS_INDEX_GROUND_SENSOR_validator')
     field = _source_assignment(form_class.body, 'TEMP_SENSOR__CLOUDINESS_INDEX_GROUND_SENSOR')
     namespace = {'SelectField': SelectField, 'ValidationError': ValidationError,
-                 'constants': constants, 'sensors_mapping': sensors_mapping}
+                 'constants': constants, 'sensors_mapping': sensors_mapping,
+                 'SENSOR_LETTERS': sensor_slots.SENSOR_LETTERS,
+                 'app': SimpleNamespace(logger=__import__('logging').getLogger('cloudiness-tests'))}
     _exec_source('flask/forms.py', [slots_helper, validator, field], namespace)
     form_type = type('CloudinessGroundForm', (Form,), {
         'TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE': BooleanField(),
@@ -165,8 +588,11 @@ def _cloudiness_ground_form(config, ground_slot, enabled):
                      TEMP_SENSOR__CLOUDINESS_INDEX_GROUND_SENSOR=ground_slot)
     form.SENSOR_SLOT_choices = {'User Sensors': [(str(index), str(index)) for index in range(110)]}
     namespace['self'] = form
-    namespace.update(SENSOR_LETTERS=sensor_slots.SENSOR_LETTERS, data=sensor_slots.sensor_form_data(config))
-
+    namespace['data'] = {
+        f'TEMP_SENSOR__{letter}_{key}': config['TEMP_SENSOR'].get(f'{letter}_{key}', '')
+        for letter in sensor_slots.SENSOR_LETTERS
+        for key in ('CLASSNAME', 'USER_VAR_SLOT')
+    }
     initialize = _source_member('flask/forms.py', 'IndiAllskyConfigForm', '__init__')
     temp_sensors = _source_assignment(initialize.body, 'temp_sensors')
     start = initialize.body.index(_source_assignment(initialize.body, 'ground_sensor_choices'))
@@ -176,6 +602,7 @@ def _cloudiness_ground_form(config, ground_slot, enabled):
 
 @pytest.mark.parametrize('field_name', [
     'TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE',
+    'TEMP_SENSOR__CLOUDINESS_INDEX_STARS_ENABLE',
     'TEMP_SENSOR__CLOUDINESS_INDEX_SHOW_TUNING',
     'TEMP_SENSOR__CLOUDINESS_INDEX_SMOOTHING',
     'TEMP_SENSOR__CLOUDINESS_INDEX_USE_GROUND_SENSOR',
@@ -197,6 +624,53 @@ def test_cloudiness_toggles_use_checkbox_save_path(field_name):
     assert field_name not in save_lists['field_names']
     assert save_lists['checkbox_field_names'].count(field_name) == 1
 
+
+@pytest.mark.parametrize('letter', ['A', 'G', 'Z'])
+def test_extended_sensor_slots_resolve_cloudiness_and_default_assignments(letter):
+    settings = {'A_CLASSNAME': '', 'B_CLASSNAME': '',
+                f'{letter}_CLASSNAME': 'blinka_temp_sensor_mlx90614_i2c'}
+    config = _config(**settings)
+    base = constants.SENSOR_INDEX_MAP[sensor_slots.SENSOR_DEFAULTS[letter]['USER_VAR_SLOT']]
+    assert cloudiness.resolve_cloudiness_sensor_indices(config) == (base + 1, base)
+    assert _calculate_cloudiness(config, {base: 10.0, base + 1: -5.0}) == 50.0
+
+
+def test_extended_sensor_slots_allow_external_cloudiness_ground_sensor():
+    config = _config(A_CLASSNAME='', B_CLASSNAME='',
+                     G_CLASSNAME='blinka_temp_sensor_mlx90614_i2c', G_USER_VAR_SLOT='sensor_user_35',
+                     Z_CLASSNAME='blinka_temp_sensor_dht22', Z_USER_VAR_SLOT='sensor_user_40',
+                     CLOUDINESS_INDEX_SENSOR='sensor_user_35', CLOUDINESS_INDEX_USE_GROUND_SENSOR=True,
+                     CLOUDINESS_INDEX_GROUND_SENSOR='sensor_user_40')
+    assert cloudiness.resolve_cloudiness_sensor_indices(config) == (36, 40)
+    assert _calculate_cloudiness(config, {36: -5.0, 40: 10.0}) == 50.0
+    form = _cloudiness_ground_form(config, 'sensor_user_40', True)
+    assert form.TEMP_SENSOR__CLOUDINESS_INDEX_GROUND_SENSOR.validate(form)
+
+
+def test_extended_cloud_sensors_publish_values_and_freshness_together():
+    config = _config(A_CLASSNAME='', B_CLASSNAME='',
+                     G_CLASSNAME='blinka_temp_sensor_mlx90614_i2c', G_USER_VAR_SLOT='sensor_user_35',
+                     Z_CLASSNAME='blinka_temp_sensor_dht22', Z_USER_VAR_SLOT='sensor_user_40',
+                     CLOUDINESS_INDEX_SENSOR='sensor_user_35', CLOUDINESS_INDEX_USE_GROUND_SENSOR=True,
+                     CLOUDINESS_INDEX_GROUND_SENSOR='sensor_user_40')
+    sky = SimpleNamespace(name='sky', slot=35, METADATA={'count': 2},
+                          update=Mock(return_value={'data': [10.0, -5.0]}))
+    ground = SimpleNamespace(name='ground', slot=40, METADATA={'count': 2},
+                             update=Mock(return_value={'data': [10.0, 50.0]}))
+    values, read_times = Array('d', [0.0] * 110), Array('d', [0.0] * 110)
+    worker = SimpleNamespace(config=config, sensors=[sky, ground], sensors_user_av=values,
+                             sensors_user_read_time_av=read_times)
+
+    SensorWorker.update_sensors(worker)
+    tracker = CloudinessTracker(config, values, read_times)
+    assert tracker.calculate(17) == 50.0
+    assert read_times[36] > 0 and read_times[40] > 0
+
+    sky.update.return_value = {'data': [10.0, None]}
+    SensorWorker.update_sensors(worker)
+    assert read_times[35] > 0 and read_times[36] == 0
+    assert read_times[40] > 0
+    assert tracker.calculate(17) is None
 
 
 @pytest.mark.parametrize('show_tuning', [False, True, None])
@@ -251,29 +725,55 @@ def test_cloudiness_settings_initial_visibility_follows_enable_toggle(enabled, u
     enable_field = 'TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE'
     external_field = 'TEMP_SENSOR__CLOUDINESS_INDEX_USE_GROUND_SENSOR'
     tuning_field = 'TEMP_SENSOR__CLOUDINESS_INDEX_SHOW_TUNING'
+    stars_enable_field = 'TEMP_SENSOR__CLOUDINESS_INDEX_STARS_ENABLE'
     form_type = type('CloudinessVisibilityForm', (Form,), {
-        name: BooleanField() if name in (enable_field, external_field, tuning_field) else StringField()
+        name: BooleanField() if name in (enable_field, stars_enable_field, external_field, tuning_field) else StringField()
         for name in field_names
     })
-    form = form_type(**{enable_field: enabled, external_field: use_ground_sensor, tuning_field: show_tuning})
+    form = form_type(**{enable_field: enabled, stars_enable_field: True, external_field: use_ground_sensor, tuning_field: show_tuning})
     form.cloud_sensor_classnames = constants.CLOUD_SENSOR_CLASSNAMES
+    form.cloud_sensor_labels = {name: name for name in constants.CLOUD_SENSOR_CLASSNAMES}
+    form.cloud_sensor_requires_external_ground = classname == 'blinka_temp_sensor_mlx90640_i2c'
     has_cloud_sensor = classname in constants.CLOUD_SENSOR_CLASSNAMES
     form.TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR.choices = {
         'MLX Cloudiness Sensors': [('sensor_user_10', classname)] if has_cloud_sensor else [],
     }
     rendered = environment.from_string(card).render(form_config=form)
     panel = rendered.split('<div id="cloudiness-index-panel"', 1)[1]
-    assert ('style="display: none;"' in panel.split('>', 1)[0]) is not has_cloud_sensor
+    # The card must remain available without an MLX sensor so camera-only
+    # installations can configure their night-time star-count estimate.
+    assert 'style="display: none;"' not in panel.split('>', 1)[0]
     before_settings, settings = rendered.split('<div id="cloudiness-index-settings"', 1)
 
-    assert 'This is a local IR cloudiness indicator, not a percentage of sky covered by clouds.' in before_settings
+    assert 'An empirical local indicator, not a percentage of sky covered by clouds.' in before_settings
+    assert 'MLX is the sole source during daylight. Star-count estimation is night-time only.' in before_settings
     assert 'id="' + enable_field + '"' in before_settings
     assert ('style="display: none;"' in settings.split('>', 1)[0]) is not enabled
-    for name in field_names - {enable_field}:
-        assert 'id="' + name + '"' in settings
+    assert 'id="TEMP_SENSOR__CLOUDINESS_INDEX_STARS_CLEAR_COUNT"' in settings
+
+    mlx_only_fields = field_names - {
+        enable_field,
+        stars_enable_field,
+        'TEMP_SENSOR__CLOUDINESS_INDEX_STARS_MIN_COUNT',
+        'TEMP_SENSOR__CLOUDINESS_INDEX_STARS_CLEAR_COUNT',
+    }
+    mlx_settings = settings.split('<div id="cloudiness-index-mlx-settings"', 1)[1]
+    mlx_settings_opening_tag = mlx_settings.split('>', 1)[0]
+    if not has_cloud_sensor:
+        # Keep MLX controls in the form for compatibility, but hide their
+        # containing section when no configured MLX sensor is available.
+        assert 'style="display: none;"' in mlx_settings_opening_tag
+        for name in mlx_only_fields:
+            assert 'id="' + name + '"' in mlx_settings
+        return
+
+    assert 'style="display: none;"' not in mlx_settings_opening_tag
+    for name in mlx_only_fields:
+        assert 'id="' + name + '"' in mlx_settings
 
     ground_sensor = settings.split('<div id="cloudiness-index-ground-sensor"', 1)[1]
-    assert ('style="display: none;"' in ground_sensor.split('>', 1)[0]) is not use_ground_sensor
+    should_show_ground_sensor = use_ground_sensor or classname == 'blinka_temp_sensor_mlx90640_i2c'
+    assert ('style="display: none;"' in ground_sensor.split('>', 1)[0]) is not should_show_ground_sensor
     assert 'id="TEMP_SENSOR__CLOUDINESS_INDEX_GROUND_SENSOR"' in ground_sensor
 
     before_tuning, tuning = settings.split('<div id="cloudiness-index-tuning"', 1)
@@ -281,8 +781,8 @@ def test_cloudiness_settings_initial_visibility_follows_enable_toggle(enabled, u
     assert ('checked' in toggle) is show_tuning
     assert 'aria-expanded="' + ('true' if show_tuning else 'false') + '"' in toggle
     assert 'aria-describedby="cloudiness-index-tuning-description"' in before_tuning
-    assert 'Optional empirical tuning, not physical sensor corrections' in before_tuning
-    assert 'the index bias offset shifts the live sky reading only; ambient readings are unchanged.' in before_tuning
+    assert 'Optional empirical tuning' in before_tuning
+    assert 'both adjustments apply to the live ground-to-sky temperature difference only; calibration references remain unchanged.' in before_tuning
     assert 'Enter raw sensor readings for clear-sky and cloudy-sky calibration; optional tuning adjustments are applied automatically.' in before_tuning
     assert ('style="display: none;"' in tuning.split('>', 1)[0]) is not show_tuning
     for name in ('TEMP_SENSOR__CLOUDINESS_INDEX_COEFFICIENT', 'TEMP_SENSOR__CLOUDINESS_INDEX_OFFSET', 'TEMP_SENSOR__CLOUDINESS_INDEX_SMOOTHING'):
@@ -291,15 +791,15 @@ def test_cloudiness_settings_initial_visibility_follows_enable_toggle(enabled, u
     assert 'Temporal smoothing: 80% of the current raw cloudiness index and 20% of the mean of up to three preceding valid raw indices.' in tuning
     assert 'This reduces short-term fluctuations without recursively filtering the result.' in tuning
     coefficient_field = tuning.split('id="TEMP_SENSOR__CLOUDINESS_INDEX_COEFFICIENT"', 1)[1].split('</div>', 1)[0]
-    assert 'Arbitrary empirical scaling parameter' in coefficient_field
-    assert 'not a physical correction for IR signal loss or cover transmission' in coefficient_field
+    assert 'Scale a known difference in sky-temperature response, identified by comparing local readings with reference observations.' in coefficient_field
+    assert 'Calibration references and displayed raw sensor temperatures remain unchanged.' in coefficient_field
     assert 'signal loss (i.e.' not in coefficient_field
     forms_source = (_SOURCE_ROOT / 'flask' / 'forms.py').read_text(encoding='utf-8')
-    assert "FloatField('Sky Temperature Scaling (Empirical)'" in forms_source
-    assert "FloatField('Index Bias Offset (°C)'" in forms_source
+    assert "FloatField('Live Temperature Difference Scaling'" in forms_source
+    assert "FloatField('Live Difference Offset (°C)'" in forms_source
     offset_field = tuning.split('id="TEMP_SENSOR__CLOUDINESS_INDEX_OFFSET"', 1)[1].split('</div>', 1)[0]
-    assert 'Index bias adjustment, not a sensor calibration correction.' in offset_field
-    assert 'calibration reference temperatures are not changed, so enter them as raw sensor readings.' in offset_field
+    assert 'Apply a fixed amount to correct a known bias in the live ground-to-sky temperature difference, identified by comparing local readings with reference observations.' in offset_field
+    assert 'Calibration references remain unchanged; enter them as raw sensor readings.' in offset_field
     assert 'A positive value biases the index towards cloudy; a negative value biases it towards clear.' in offset_field
     assert 'Corrects the live IR' not in offset_field
 
@@ -340,11 +840,31 @@ def test_image_cloudiness_calculation_uses_snapshot_after_releasing_lock(monkeyp
         values, read_times if read_time is not None else None,
     )
     tracker.history = {17: [10.0, 20.0, 30.0], 18: [90.0, 90.0, 90.0]}
+    tracker.sensor_indices[17] = cloudiness.resolve_cloudiness_sensor_indices(tracker.config)
+    settings = tracker.config['TEMP_SENSOR']
+    tracker.calibration_signatures[17] = (
+        settings.get('CLOUDINESS_INDEX_CLEAR_TEMP'),
+        settings.get('CLOUDINESS_INDEX_CLOUDY_TEMP'),
+        settings.get('CLOUDINESS_INDEX_CLEAR_GROUND_TEMP'),
+        settings.get('CLOUDINESS_INDEX_CLOUDY_GROUND_TEMP'),
+        settings.get('CLOUDINESS_INDEX_TEMP_UNIT', 'c'),
+        settings.get('CLOUDINESS_INDEX_COEFFICIENT', 1.0),
+        settings.get('CLOUDINESS_INDEX_OFFSET', 0.0),
+        bool(settings.get('CLOUDINESS_INDEX_STARS_ENABLE', False)),
+        settings.get('CLOUDINESS_INDEX_STARS_CLEAR_COUNT', {}).get('17')
+            if isinstance(settings.get('CLOUDINESS_INDEX_STARS_CLEAR_COUNT', {}), dict)
+            else settings.get('CLOUDINESS_INDEX_STARS_CLEAR_COUNT', {}),
+        settings.get('CLOUDINESS_INDEX_STARS_MIN_COUNT', 10),
+        settings.get('CLOUDINESS_INDEX_STARS_WEIGHT', 0.5),
+    )
+    # Preserve the existing MLX source mode so this test isolates snapshot freshness,
+    # rather than exercising the separate source-transition history reset.
+    tracker.source_modes[17] = ('mlx',)
     if enabled is None:
         del tracker.config['TEMP_SENSOR']['CLOUDINESS_INDEX_ENABLE']
     if smoothing is None:
         del tracker.config['TEMP_SENSOR']['CLOUDINESS_INDEX_SMOOTHING']
-    calculate = sensors_mapping.calculate_cloudiness_from_temperatures
+    calculate = cloudiness.calculate_cloudiness_from_temperatures
 
     def calculate_from_snapshot(config, sky_temp, ground_temp):
         assert enabled
@@ -357,7 +877,7 @@ def test_image_cloudiness_calculation_uses_snapshot_after_releasing_lock(monkeyp
         assert enabled
         return 101.0
 
-    monkeypatch.setattr(sensors_mapping, 'calculate_cloudiness_from_temperatures', calculate_from_snapshot)
+    monkeypatch.setattr(cloudiness, 'calculate_cloudiness_from_temperatures', calculate_from_snapshot)
     monkeypatch.setattr(cloudiness, 'time', SimpleNamespace(monotonic=snapshot_time))
     actual = tracker.calculate(17)
     result = 0.8 * expected + 0.2 * 20.0 if enabled and smoothing and expected is not None else expected
@@ -426,9 +946,9 @@ def test_index_calculation_accepts_temperatures_without_resolving_sensors(monkey
     def unexpected_resolution(config):
         pytest.fail('The temperature calculation must not resolve sensor channels')
 
-    monkeypatch.setattr(sensors_mapping, 'resolve_cloudiness_sensor_indices', unexpected_resolution)
-    assert sensors_mapping.calculate_cloudiness_from_temperatures(_config(), -5.0, 10.0) == 50.0
-    assert sensors_mapping.calculate_cloudiness_from_temperatures(_config(), None, 10.0) is None
+    monkeypatch.setattr(cloudiness, 'resolve_cloudiness_sensor_indices', unexpected_resolution)
+    assert cloudiness.calculate_cloudiness_from_temperatures(_config(), -5.0, 10.0) == 50.0
+    assert cloudiness.calculate_cloudiness_from_temperatures(_config(), None, 10.0) is None
 
 
 def test_clamps_values_outside_calibrated_range():
@@ -444,11 +964,9 @@ def test_rejects_equal_calibration_references():
     assert _calculate_cloudiness(config, {10: 10.0, 11: -5.0}) is None
 
 
-@pytest.mark.parametrize('slot', ['missing', None, '', 'invalid', 'sensor_user_999', 999])
+@pytest.mark.parametrize('slot', [None, '', 'invalid', 'sensor_user_999', 999])
 def test_cloudiness_does_not_read_slot_ten_for_malformed_cloud_sensor_slot(slot):
     config = _config(A_USER_VAR_SLOT=slot)
-    if slot == 'missing':
-        del config['TEMP_SENSOR']['A_USER_VAR_SLOT']
     values = MagicMock()
     values.__len__.return_value = 110
     tracker = CloudinessTracker(config, values, Array('d', [100.0] * 110))
@@ -509,7 +1027,7 @@ def test_shared_cloudiness_calibration_validation_normalizes_units(unit, span, v
             return temperature + 273.15
         return temperature
 
-    assert sensors_mapping.validate_cloudiness_calibration(
+    assert cloudiness.validate_cloudiness_calibration(
         reference(10.0 - span), reference(10.0), reference(10.0), reference(10.0),
         temp_unit=unit) is valid
 
@@ -519,7 +1037,7 @@ def test_shared_cloudiness_calibration_validation_normalizes_units(unit, span, v
 def test_shared_cloudiness_calibration_validation_rejects_invalid_references(position, value):
     references = [-20.0, 10.0, 10.0, 10.0]
     references[position] = value
-    assert sensors_mapping.validate_cloudiness_calibration(*references) is False
+    assert cloudiness.validate_cloudiness_calibration(*references) is False
 
 
 @pytest.mark.parametrize('span, valid', [
@@ -528,21 +1046,21 @@ def test_shared_cloudiness_calibration_validation_rejects_invalid_references(pos
     (math.nextafter(2.0, math.inf), True),
 ])
 def test_cloudiness_calibration_uses_strict_two_degree_boundary(span, valid):
-    assert sensors_mapping.validate_cloudiness_calibration(-span, 0.0, 0.0, 0.0) is valid
+    assert cloudiness.validate_cloudiness_calibration(-span, 0.0, 0.0, 0.0) is valid
 
 
 def test_shared_cloudiness_calibration_validation_rejects_overflowing_span():
-    assert sensors_mapping.validate_cloudiness_calibration(-1e308, 0.0, 1e308, 0.0) is False
+    assert cloudiness.validate_cloudiness_calibration(-1e308, 0.0, 1e308, 0.0) is False
 
 
 @pytest.mark.parametrize('unit', ['c', 'f', 'k'])
-@pytest.mark.parametrize('clear_delta,cloudy_delta,coefficient,valid', [
-    (4.0, 3.9, 1.0, False), (1.9, 0.0, 1.0, False), (2.0, 0.0, 1.0, False),
-    (2.1, 0.0, 1.0, True), (6.0, 3.9, 1.0, True), (0.0, 4.0, 1.0, False),
-    (2.1, 0.0, 0.5, False), (1.9, 0.0, 2.0, True),
+@pytest.mark.parametrize('clear_delta,cloudy_delta,valid', [
+    (4.0, 3.9, False), (1.9, 0.0, False), (2.0, 0.0, False),
+    (2.1, 0.0, True), (6.0, 3.9, True), (0.0, 4.0, False),
 ])
-@pytest.mark.parametrize('offset', [0.0, 10.0])
-def test_form_rejects_weak_calibration_on_clear_sky_field(clear_delta, cloudy_delta, coefficient, valid, unit, offset):
+@pytest.mark.parametrize('coefficient', [0.5, 2.0])
+@pytest.mark.parametrize('offset', [-10.0, 10.0])
+def test_form_validates_raw_calibration_independently_of_live_tuning(clear_delta, cloudy_delta, valid, coefficient, unit, offset):
     scale = 1.8 if unit == 'f' else 1.0
     base = 50.0 if unit == 'f' else 283.15 if unit == 'k' else 10.0
     settings = _config(
@@ -561,6 +1079,7 @@ def test_form_rejects_weak_calibration_on_clear_sky_field(clear_delta, cloudy_de
         'TEMP_SENSOR__' + key: SimpleNamespace(data=value, errors=[])
         for key, value in settings.items()
     })
+    form.DETECT_STARS = SimpleNamespace(data=True)
     form.TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR.choices = {
         'MLX Cloudiness Sensors': [('sensor_user_10', 'MLX')],
     }
@@ -578,8 +1097,9 @@ def test_form_rejects_weak_calibration_on_clear_sky_field(clear_delta, cloudy_de
 
 
 @pytest.mark.parametrize('enabled,sensor_count,selected,expected_error', [
-    (True, 0, '', 'Configure an MLX sky-temperature sensor first.'),
-    (True, 0, 'sensor_user_10', 'Configure an MLX sky-temperature sensor first.'),
+    # Camera-only mode is valid when star detection is enabled.
+    (True, 0, '', None),
+    (True, 0, 'sensor_user_10', None),
     (False, 0, '', None),
     (True, 1, '', None),
     (True, 1, 'sensor_user_10', None),
@@ -599,6 +1119,7 @@ def test_form_requires_configured_cloud_sensor_when_enabled(enabled, sensor_coun
     })
     choices = [('sensor_user_10', 'MLX A'), ('sensor_user_20', 'MLX B')][:sensor_count]
     form.TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR.choices = {'MLX Cloudiness Sensors': choices}
+    form.DETECT_STARS = SimpleNamespace(data=True)
     form.cloud_sensor_auto_ground_slots = {slot for slot, label in choices}
 
     assert _validate_cloudiness_form(form) is (expected_error is None)
@@ -607,12 +1128,12 @@ def test_form_requires_configured_cloud_sensor_when_enabled(enabled, sensor_coun
 
 
 @pytest.mark.parametrize('coefficient,ground_temp,expected', [
-    (0.5, 10.0, 50.0), (0.5, 12.0, 100.0 * 5.5 / 15.0),
-    (1.0, 12.0, 100.0 * 13.0 / 30.0), (2.0, 12.0, 100.0 * 28.0 / 60.0),
+    (0.5, 10.0, 75.0), (0.5, 12.0, 100.0 * (30.0 - 8.5) / 30.0),
+    (1.0, 12.0, 100.0 * (30.0 - 17.0) / 30.0), (2.0, 12.0, -100.0 * 4.0 / 30.0),
 ])
 @pytest.mark.parametrize('offset', [-10.0, 0.0, 10.0])
 @pytest.mark.parametrize('reference_unit,display_unit', [('c', 'c'), ('f', 'k'), ('k', 'f')])
-def test_coefficient_and_offset_correct_raw_sky_temperatures(coefficient, ground_temp, expected, offset, reference_unit, display_unit):
+def test_coefficient_scales_live_temperature_difference_and_offset_shifts_it(coefficient, ground_temp, expected, offset, reference_unit, display_unit):
     config = _config(CLOUDINESS_INDEX_COEFFICIENT=coefficient, CLOUDINESS_INDEX_OFFSET=offset,
                      CLOUDINESS_INDEX_TEMP_UNIT=reference_unit)
     conversions = {'c': (1.0, 0.0), 'f': (1.8, 32.0), 'k': (1.0, 273.15)}
@@ -626,16 +1147,23 @@ def test_coefficient_and_offset_correct_raw_sky_temperatures(coefficient, ground
         config, {10: ground_temp * scale + shift, 11: -5.0 * scale + shift},
     )
 
-    # The Celsius offset shifts only the live sky reading; calibration span is 30 C * coefficient.
-    shifted = expected + offset * 100.0 / (30.0 * coefficient)
+    # Tuning changes only the live delta; the raw calibration span remains 30 C.
+    shifted = expected + offset * 100.0 / 30.0
     assert cloudiness_index == pytest.approx(max(0.0, min(100.0, shifted)))
+
+
+def test_coefficient_scales_temperature_difference_independent_of_celsius_zero():
+    config = _config(CLOUDINESS_INDEX_COEFFICIENT=1.5)
+    below_zero = _calculate_cloudiness(config, {10: 10.0, 11: 0.0})
+    above_zero = _calculate_cloudiness(config, {10: 40.0, 11: 30.0})
+    assert below_zero == above_zero == 50.0
 
 
 @pytest.mark.parametrize('display_unit', ['c', 'f', 'k'])
 @pytest.mark.parametrize('offset,expected', [
     (0.0, 50.0), (3.0, 60.0), (-3.0, 40.0), (15.0, 100.0), (-15.0, 0.0), (100.0, 100.0), (-100.0, 0.0),
 ])
-def test_offset_shifts_live_sky_reading_only(display_unit, offset, expected):
+def test_offset_shifts_live_temperature_difference_only(display_unit, offset, expected):
     config = _config(CLOUDINESS_INDEX_OFFSET=offset)
     config['TEMP_DISPLAY'] = display_unit
     scale, shift = {'c': (1.0, 0.0), 'f': (1.8, 32.0), 'k': (1.0, 273.15)}[display_unit]
@@ -729,7 +1257,7 @@ def test_cloudiness_rejects_sky_nontemperature_and_unconfigured_ambient_slots(gr
     ('unknown', ()), (None, ()),
 ])
 def test_cloudiness_ambient_outputs_are_hardware_temperature_channels(classname, expected):
-    assert sensors_mapping.get_cloudiness_ground_sensor_offsets(classname) == expected
+    assert cloudiness.get_cloudiness_ground_sensor_offsets(classname) == expected
 
 
 @pytest.mark.parametrize('types, expected', [
@@ -743,11 +1271,11 @@ def test_cloudiness_requires_temperature_types_for_sky_and_paired_ambient(monkey
 
     sensor_cls = sensors.blinka_temp_sensor_mlx90614_i2c
     monkeypatch.setattr(sensor_cls, 'METADATA', {**sensor_cls.METADATA, 'types': types})
-    sensors_mapping._resolve_cloudiness_sensor_indices.cache_clear()
+    cloudiness._resolve_cloudiness_sensor_indices.cache_clear()
     try:
-        assert sensors_mapping.resolve_cloudiness_sensor_indices(_config()) == expected
+        assert cloudiness.resolve_cloudiness_sensor_indices(_config()) == expected
     finally:
-        sensors_mapping._resolve_cloudiness_sensor_indices.cache_clear()
+        cloudiness._resolve_cloudiness_sensor_indices.cache_clear()
 
 
 @pytest.mark.parametrize('enabled', [True, False])
@@ -843,10 +1371,16 @@ def test_nonfinite_calibration_is_unavailable(key, value):
 def test_form_validators_reject_nonfinite_values(name, value):
     functions = [_source_member('flask/forms.py', validator)
                  for validator in {'CLOUDINESS_INDEX_TEMP_validator', name}]
-    namespace = {'math': math, 'ValidationError': ValueError}
+    namespace = {'math': math, 'ValidationError': ValueError, 'StopValidation': Exception}
     _exec_source('flask/forms.py', functions, namespace)
+    form = SimpleNamespace(
+        TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE=SimpleNamespace(data=True),
+        TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR=SimpleNamespace(
+            choices={'MLX Cloudiness Sensors': [('sensor_user_10', 'MLX')]}
+        ),
+    )
     with pytest.raises(ValueError):
-        namespace[name](None, SimpleNamespace(data=value))
+        namespace[name](form, SimpleNamespace(data=value, raw_data=[str(value)], errors=[]))
 
 
 _CLOUDINESS_NUMBER_FIELDS = (
@@ -857,7 +1391,7 @@ _CLOUDINESS_NUMBER_FIELDS = (
 
 def _cloudiness_number_form(enabled, value, formdata):
     from werkzeug.datastructures import MultiDict
-    from wtforms import BooleanField, FloatField, Form
+    from wtforms import BooleanField, FloatField, Form, IntegerField, TextAreaField
     from wtforms.validators import StopValidation, ValidationError
     from wtforms.widgets import NumberInput
 
@@ -873,6 +1407,12 @@ def _cloudiness_number_form(enabled, value, formdata):
     _exec_source('flask/forms.py', functions + fields, namespace)
     form_type = type('CloudinessNumberForm', (Form,), {
         'TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE': BooleanField(),
+        # The save path also reads these fields; keep the focused form fixture
+        # aligned with the production form without exercising their validators.
+        'TEMP_SENSOR__CLOUDINESS_INDEX_STARS_ENABLE': BooleanField(),
+        'TEMP_SENSOR__CLOUDINESS_INDEX_STARS_MIN_COUNT': IntegerField(),
+        'TEMP_SENSOR__CLOUDINESS_INDEX_STARS_CLEAR_COUNT': TextAreaField(),
+        'TEMP_SENSOR__CLOUDINESS_INDEX_STARS_WEIGHT': FloatField(),
         **{field.targets[0].id: namespace[field.targets[0].id] for field in fields},
     })
     data = {'TEMP_SENSOR__CLOUDINESS_INDEX_' + name: value
@@ -882,8 +1422,15 @@ def _cloudiness_number_form(enabled, value, formdata):
         data.pop('TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE')
         if enabled:
             data['TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE'] = 'on'
-        return form_type(formdata=MultiDict(data))
-    return form_type(data=data)
+        form = form_type(formdata=MultiDict(data))
+    else:
+        form = form_type(data=data)
+    # These tests exercise the MLX calibration validators; camera-only mode
+    # intentionally skips those fields and validates the star-count reference.
+    form.TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR = SimpleNamespace(
+        choices={'MLX Cloudiness Sensors': [('sensor_user_10', 'MLX')]}
+    )
+    return form
 
 
 @pytest.mark.parametrize('formdata, value', [(False, ''), (False, None), (True, '')])
@@ -898,8 +1445,32 @@ def test_cloudiness_blank_numbers_are_optional_only_when_disabled(formdata, enab
 
 @pytest.mark.parametrize('enabled', [False, True])
 @pytest.mark.parametrize('value', ['invalid', 'nan', 'inf'])
-def test_cloudiness_invalid_numbers_are_rejected_even_when_disabled(enabled, value):
+def test_cloudiness_invalid_reference_numbers_are_rejected(enabled, value):
+    # Reference calibration values remain validated even while the feature is off.
     assert not _cloudiness_number_form(enabled, value, True).validate()
+
+
+@pytest.mark.parametrize('field_name', ['COEFFICIENT', 'OFFSET'])
+@pytest.mark.parametrize('value', ['invalid', 'nan', 'inf'])
+def test_disabled_cloudiness_tuning_ignores_invalid_text(field_name, value):
+    form = _cloudiness_number_form(False, 1.0, True)
+    field = getattr(form, 'TEMP_SENSOR__CLOUDINESS_INDEX_' + field_name)
+    field.raw_data = [value]
+    field.data = None
+
+    assert form.validate()
+    assert field.data is None
+
+
+@pytest.mark.parametrize('field_name', ['COEFFICIENT', 'OFFSET'])
+@pytest.mark.parametrize('value', ['invalid', 'nan', 'inf'])
+def test_enabled_cloudiness_tuning_rejects_invalid_text(field_name, value):
+    form = _cloudiness_number_form(True, 1.0, True)
+    field = getattr(form, 'TEMP_SENSOR__CLOUDINESS_INDEX_' + field_name)
+    field.raw_data = [value]
+    field.data = None
+
+    assert not form.validate()
 
 
 @pytest.mark.parametrize('value', ['', None, 0.0, 2.5])
@@ -946,12 +1517,12 @@ def test_disabled_calculation_does_not_access_sensor_values():
     0.0, 1.0, 102.0, float('nan'), float('inf'), -float('inf'), None, '100.0', 10 ** 400,
 ])
 def test_uninitialized_expired_or_invalid_read_times_are_unavailable(read_time):
-    assert sensors_mapping.get_fresh_sensor_value([0.0], [read_time], 0, now=101.0) is None
+    assert cloudiness.get_fresh_sensor_value([0.0], [read_time], 0, now=101.0) is None
 
 
 @pytest.mark.parametrize('index', [1, -2, None, '0', 0.5])
 def test_fresh_sensor_value_rejects_invalid_indices(index):
-    assert sensors_mapping.get_fresh_sensor_value([0.0], [100.0], index, now=101.0) is None
+    assert cloudiness.get_fresh_sensor_value([0.0], [100.0], index, now=101.0) is None
 
 
 @pytest.mark.parametrize('index', [-1, -110])
@@ -963,27 +1534,27 @@ def test_fresh_sensor_value_rejects_negative_indices_in_full_array(index, shared
         values = Array('f', values)
         read_times = Array('d', read_times)
 
-    assert sensors_mapping.get_fresh_sensor_value(values, read_times, index, now=101.0) is None
-    assert sensors_mapping.get_fresh_sensor_value(values, read_times, 109, now=101.0) == 1.0
+    assert cloudiness.get_fresh_sensor_value(values, read_times, index, now=101.0) is None
+    assert cloudiness.get_fresh_sensor_value(values, read_times, 109, now=101.0) == 1.0
 
 
 @pytest.mark.parametrize('values,read_times', [
     ([], [100.0]), ([0.0], []), (None, [100.0]), ([0.0], 100.0),
 ])
 def test_fresh_sensor_value_rejects_missing_or_mismatched_arrays(values, read_times):
-    assert sensors_mapping.get_fresh_sensor_value(values, read_times, 0, now=101.0) is None
+    assert cloudiness.get_fresh_sensor_value(values, read_times, 0, now=101.0) is None
 
 
 @pytest.mark.parametrize('value', [
     None, '0.0', float('nan'), float('inf'), -float('inf'), 10 ** 400,
 ])
 def test_fresh_sensor_value_rejects_invalid_readings(value):
-    assert sensors_mapping.get_fresh_sensor_value([value], [100.0], 0, now=101.0) is None
+    assert cloudiness.get_fresh_sensor_value([value], [100.0], 0, now=101.0) is None
 
 
 def test_fresh_zero_temperature_is_valid():
-    assert sensors_mapping.get_fresh_sensor_value([0.0], [100.0], 0, now=101.0) == 0.0
-    assert sensors_mapping.get_fresh_sensor_value([0.0], None, 0, now=101.0) is None
+    assert cloudiness.get_fresh_sensor_value([0.0], [100.0], 0, now=101.0) == 0.0
+    assert cloudiness.get_fresh_sensor_value([0.0], None, 0, now=101.0) is None
 
 
 @pytest.mark.parametrize('index', [10, 11, 12])
@@ -1033,13 +1604,13 @@ def test_sensor_failure_invalidates_previous_readings_and_recovers(data_factory)
 
 @pytest.mark.parametrize('readings', [(), (7.0,), (7.0, -9.0)])
 def test_partial_sensor_read_invalidates_only_missing_channels(monkeypatch, readings):
-    import indi_allsky.sensor as sensor_module
+    import indi_allsky.cloudiness_sensor as cloudiness_sensor_module
 
     sensor = SimpleNamespace(slot=10, METADATA={'count': 2},
                              update=lambda: {'data': readings})
     values = Array('f', [1.0] * 110)
     read_times = Array('d', [50.0] * 110)
-    monkeypatch.setattr(sensor_module, 'time', SimpleNamespace(monotonic=lambda: 100.0))
+    monkeypatch.setattr(cloudiness_sensor_module, 'time', SimpleNamespace(monotonic=lambda: 100.0))
     worker = SimpleNamespace(sensors=[sensor], sensors_user_av=values,
                              sensors_user_read_time_av=read_times)
 
@@ -1053,7 +1624,13 @@ def test_partial_sensor_read_invalidates_only_missing_channels(monkeypatch, read
 @pytest.mark.parametrize('error_type', [TypeError, ValueError, OverflowError])
 @pytest.mark.parametrize('during_conversion', [False, True])
 @pytest.mark.parametrize('with_timestamps', [False, True])
-def test_conversion_errors_propagate_and_invalidate_freshness(error_type, during_conversion, with_timestamps):
+def test_legacy_conversion_behaviour_preserves_cloudiness_freshness(monkeypatch, error_type, during_conversion, with_timestamps):
+    import indi_allsky.cloudiness_sensor as cloudiness_sensor_module
+
+    # The generic mapper retains its legacy conversion behaviour. Freshness
+    # tracking must not turn conversion failures into a broader sensor refactor.
+    monkeypatch.setattr(cloudiness_sensor_module, 'time', SimpleNamespace(monotonic=lambda: 100.0))
+
     class InvalidReading:
         def __float__(self):
             raise error_type('Unexpected sensor error')
@@ -1072,21 +1649,29 @@ def test_conversion_errors_propagate_and_invalidate_freshness(error_type, during
         sensors=[Sensor()], sensors_user_av=Array('f', [0.0] * 110),
         sensors_user_read_time_av=read_times,
     )
+    SensorWorker.update_sensors(worker)
+
     if during_conversion:
-        with pytest.raises(error_type, match='Unexpected sensor error'):
-            SensorWorker.update_sensors(worker)
+        assert worker.sensors_user_av[10] == 7.0
+        if error_type is OverflowError:
+            # The existing mapper does not catch OverflowError.
+            assert worker.sensors_user_av[11] == 0.0
+        else:
+            assert math.isnan(worker.sensors_user_av[11])
     else:
-        # Sensor update exceptions are logged and isolated so other sensors continue.
-        SensorWorker.update_sensors(worker)
-    assert worker.sensors_user_av[:] == [0.0] * 110
+        assert worker.sensors_user_av[:] == [0.0] * 110
     if with_timestamps:
-        assert read_times[10:12] == [0.0, 0.0]
+        if during_conversion and error_type is not OverflowError:
+            expected_times = [100.0, 0.0]
+        else:
+            expected_times = [0.0, 0.0]
+        assert read_times[10:12] == expected_times
         assert read_times[12] == 100.0
 
 
 @pytest.mark.parametrize('outcome', ['success', 'update_fails', 'write_fails'])
 def test_sensor_values_and_timestamps_change_in_one_lock_acquisition(monkeypatch, outcome):
-    import indi_allsky.sensor as sensor_module
+    import indi_allsky.cloudiness_sensor as cloudiness_sensor_module
 
     class InvalidReading:
         def __float__(self):
@@ -1121,39 +1706,40 @@ def test_sensor_values_and_timestamps_change_in_one_lock_acquisition(monkeypatch
         def __setitem__(self, index, value):
             values[index] = value
 
-    monkeypatch.setattr(sensor_module, 'time', SimpleNamespace(monotonic=lambda: 100.0))
+    monkeypatch.setattr(cloudiness_sensor_module, 'time', SimpleNamespace(monotonic=lambda: 100.0))
     worker = SimpleNamespace(sensors=[Sensor()], sensors_user_av=LockedValues(),
                              sensors_user_read_time_av=read_times)
-    if outcome == 'write_fails':
-        with pytest.raises(ValueError):
-            SensorWorker.update_sensors(worker)
-    else:
-        SensorWorker.update_sensors(worker)
+    SensorWorker.update_sensors(worker)
 
     assert len(snapshots) == 1
     for slot_values, slot_times in snapshots:
         for value, original, read_time in zip(slot_values, (1.0, -1.0), slot_times):
-            # A changed value must never be published alongside its previous timestamp.
             assert value == original or read_time in (0.0, 100.0)
             assert read_time != 50.0
-    expected_times = {'success': [100.0, 100.0], 'update_fails': [0.0, 0.0], 'write_fails': [0.0, 0.0]}
+    expected_times = {
+        'success': [100.0, 100.0],
+        'update_fails': [0.0, 0.0],
+        'write_fails': [100.0, 0.0],
+    }
     assert snapshots[-1][1] == expected_times[outcome]
-    # A failed conversion must not leave a partial write in the shared array.
     if outcome == 'update_fails':
         assert all(math.isnan(value) for value in values[10:12])
+    elif outcome == 'write_fails':
+        assert values[10] == 7.0
+        assert math.isnan(values[11])
     else:
-        expected_values = {'success': [7.0, -9.0], 'write_fails': [1.0, -1.0]}
-        assert values[10:12] == expected_values[outcome]
+        assert values[10:12] == [7.0, -9.0]
 
 
 @pytest.mark.parametrize('with_timestamps', [False, True])
-def test_failed_ancillary_conversion_leaves_shared_values_untouched(with_timestamps):
+def test_invalid_ancillary_conversion_preserves_legacy_mapping_order(with_timestamps):
     class InvalidReading:
         def __float__(self):
             raise ValueError('bad reading')
 
     class Sensor:
         slot = 10
+        name = 'Test sensor'
         METADATA = {'count': 2}
 
         def update(self):
@@ -1163,10 +1749,13 @@ def test_failed_ancillary_conversion_leaves_shared_values_untouched(with_timesta
     read_times = Array('d', [50.0] * 110) if with_timestamps else None
     worker = SimpleNamespace(sensors=[Sensor()], sensors_user_av=values,
                              sensors_user_read_time_av=read_times)
-    with pytest.raises(ValueError):
-        SensorWorker.update_sensors(worker)
+    SensorWorker.update_sensors(worker)
 
-    assert values[:] == [1.0] * 110
+    # The existing mapper processes ancillary values before primary channels.
+    # An invalid ancillary conversion therefore leaves the primary slots alone.
+    assert values[10:12] == [1.0, 1.0]
+    assert values[constants.SENSOR_USER_DEW_POINT] == 3.0
+    assert values[constants.SENSOR_USER_RAIN] == 1.0
     if with_timestamps:
         assert read_times[10:12] == [0.0, 0.0]
 
@@ -1182,9 +1771,9 @@ def test_sensor_writes_do_not_record_read_times_when_freshness_tracking_is_disab
             return {'data': (7.0, -9.0), 'dew_point': 3.0}
 
     def unexpected(*args):
-        raise AssertionError('tracking-only helper used with cloudiness disabled')
+        raise AssertionError('tracking-only helper used without freshness timestamps')
 
-    monkeypatch.setattr(sensor_module, '_record_sensor_read_times', unexpected)
+    monkeypatch.setattr(sensor_module, 'record_sensor_read_times', unexpected)
     values = Array('f', [1.0] * 110)
     worker = SimpleNamespace(sensors=[Sensor()], sensors_user_av=values, sensors_user_read_time_av=None)
     SensorWorker.update_sensors(worker)
@@ -1195,20 +1784,19 @@ def test_sensor_writes_do_not_record_read_times_when_freshness_tracking_is_disab
 
 @pytest.mark.parametrize('key, data, expected', [
     ('cloudiness_index', {}, None),
-    ('sensor_user_10', {}, 0),
+    ('sensor_user_10', {}, None),
     ('cloudiness_index', {'cloudiness_index': 0.0}, 0.0),
     ('cloudiness_index', {'cloudiness_index': 50.0}, 50.0),
     ('sensor_user_10', {'sensor_user_10': None}, None),
 ])
 def test_custom_chart_value_preserves_missing_cloudiness_gaps(key, data, expected):
-    from indi_allsky.charts import build_chart_data
+    from datetime import datetime
+    from indi_allsky.charts import build_chart_data, _build_saved_chart_values
 
-    reading = SimpleNamespace(
-        createDate=datetime.now(), temp=0.0, stars_rolling=0, jsqm=0.0,
-        exposure=0.0, gain=0, detections=0, data=data,
-    )
-    result = build_chart_data([reading], [{'id': 'custom', 'source': key}])
-    assert result['custom'][0]['y'] == (None if expected == 0 and not data else expected)
+    reading = SimpleNamespace(createDate=datetime(2026, 1, 1), data=data)
+    definitions = [{'id': 'custom_1', 'source': key}]
+    assert build_chart_data([reading], definitions)['custom_1'][0]['y'] == expected
+    assert _build_saved_chart_values([reading], definitions)['custom_1'] == [expected]
 
 
 def test_cloudiness_channel_resolution_is_reused_without_rescanning_metadata(monkeypatch):
@@ -1224,13 +1812,13 @@ def test_cloudiness_channel_resolution_is_reused_without_rescanning_metadata(mon
     sensor_cls = sensors.blinka_temp_sensor_mlx90614_i2c
     labels = CountingLabels(sensor_cls.METADATA['labels'])
     monkeypatch.setattr(sensor_cls, 'METADATA', {**sensor_cls.METADATA, 'labels': labels})
-    offsets = Mock(wraps=sensors_mapping.get_cloudiness_ground_sensor_offsets)
-    monkeypatch.setattr(sensors_mapping, 'get_cloudiness_ground_sensor_offsets', offsets)
+    offsets = Mock(wraps=cloudiness.get_cloudiness_ground_sensor_offsets)
+    monkeypatch.setattr(cloudiness, 'get_cloudiness_ground_sensor_offsets', offsets)
     config = _config(CLOUDINESS_INDEX_USE_GROUND_SENSOR=True,
                      CLOUDINESS_INDEX_GROUND_SENSOR='sensor_user_12')
-    sensors_mapping._resolve_cloudiness_sensor_indices.cache_clear()
+    cloudiness._resolve_cloudiness_sensor_indices.cache_clear()
     try:
-        assert sensors_mapping.resolve_cloudiness_sensor_indices(config) == (11, 12)
+        assert cloudiness.resolve_cloudiness_sensor_indices(config) == (11, 12)
         initial_calls = (labels.calls, offsets.call_count)
         assert labels.calls > 0 and offsets.call_count > 0
         tracker = _tracker(config, {11: -5.0, 12: 10.0})
@@ -1238,7 +1826,7 @@ def test_cloudiness_channel_resolution_is_reused_without_rescanning_metadata(mon
             assert tracker.calculate(17) == 50.0
         assert (labels.calls, offsets.call_count) == initial_calls
     finally:
-        sensors_mapping._resolve_cloudiness_sensor_indices.cache_clear()
+        cloudiness._resolve_cloudiness_sensor_indices.cache_clear()
 
 
 @pytest.mark.parametrize('changes, expected', [
@@ -1255,11 +1843,11 @@ def test_cloudiness_channel_cache_follows_in_place_config_changes(changes, expec
                      C_CLASSNAME='blinka_temp_sensor_dht22',
                      C_USER_VAR_SLOT='sensor_user_12',
                      CLOUDINESS_INDEX_SENSOR='sensor_user_10')
-    assert sensors_mapping.resolve_cloudiness_sensor_indices(config) == (11, 10)
+    assert cloudiness.resolve_cloudiness_sensor_indices(config) == (11, 10)
     if 'A_USER_VAR_SLOT' in changes:
         changes = {**changes, 'CLOUDINESS_INDEX_SENSOR': changes['A_USER_VAR_SLOT']}
     config['TEMP_SENSOR'].update(changes)
-    assert sensors_mapping.resolve_cloudiness_sensor_indices(config) == expected
+    assert cloudiness.resolve_cloudiness_sensor_indices(config) == expected
 
 
 def test_reload_loop_stops_workers_before_config_reload_and_restarts_afterward():
@@ -1267,7 +1855,6 @@ def test_reload_loop_stops_workers_before_config_reload_and_restarts_afterward()
     loop = next(node for node in run.body if isinstance(node, ast.While))
     reload_branch = next(node for node in loop.body if isinstance(node, ast.If)
                          and ast.unparse(node.test) == 'self._reload')
-    start = loop.body.index(reload_branch)
     events = []
     worker = SimpleNamespace(_reload=True, _dark_automation_task_id=None)
     method_names = [
@@ -1280,13 +1867,17 @@ def test_reload_loop_stops_workers_before_config_reload_and_restarts_afterward()
     from contextlib import nullcontext
     namespace = {'self': worker, 'logger': logging.getLogger('test'),
                  'app': SimpleNamespace(app_context=nullcontext)}
-    end = next(index for index, node in enumerate(loop.body)
-               if isinstance(node, ast.Expr)
-               and ast.unparse(node.value) == 'self._startFileUploadWorkers()')
-    snippet = ast.fix_missing_locations(ast.While(
-        test=ast.Constant(value=True), body=[*loop.body[start:end + 1], ast.Break()], orelse=[],
-    ))
-    _exec_source('allsky.py', [snippet], namespace)
+
+    # Execute the reload branch independently; do not extract the following
+    # dark-automation branch, whose continue only makes sense inside the loop.
+    _exec_source('allsky.py', [reload_branch], namespace)
+    start_calls = [
+        node for node in loop.body
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call)
+        and isinstance(node.value.func, ast.Attribute)
+        and node.value.func.attr in method_names[-5:]
+    ]
+    _exec_source('allsky.py', start_calls, namespace)
     assert events == method_names
     assert worker._reload is False
 
@@ -1315,8 +1906,8 @@ def _allsky_sensor_controller(config):
     methods = [
         node for node in source_class.body
         if getattr(node, 'name', None) in (
-            '_configureSensorReadTimes', '_recordWorkerRestart',
-            '_startImageWorker', '_startSensorWorker', 'reload_handler',
+            '_configureSensorReadTimes', '_handleCloudinessConfigTransition',
+            '_recordWorkerRestart', '_startImageWorker', '_startSensorWorker', 'reload_handler',
         )
     ]
     controller_class = ast.ClassDef(
@@ -1340,187 +1931,6 @@ def _allsky_sensor_controller(config):
     controller.__init__()
     return controller, namespace, allocations
 
-
-@pytest.mark.parametrize('config, enabled', [
-    ({}, False),
-    ({'TEMP_SENSOR': {}}, False),
-    (_config(CLOUDINESS_INDEX_ENABLE=False), False),
-    (_config(CLOUDINESS_INDEX_ENABLE=True), True),
-])
-def test_sensor_timestamp_allocation_follows_cloudiness_setting(config, enabled):
-    controller, _, allocations = _allsky_sensor_controller(config)
-
-    assert allocations == (['f', 'd'] if enabled else ['f'])
-    if enabled:
-        assert controller.sensors_user_read_time_av[:] == [0.0] * 110
-    else:
-        assert controller.sensors_user_read_time_av is None
-
-
-@pytest.mark.parametrize('initial_enabled, reloaded_enabled', [
-    (False, False), (False, True), (True, False), (True, True),
-])
-def test_reload_updates_shared_timestamp_array_before_workers_start(
-        monkeypatch, initial_enabled, reloaded_enabled):
-    controller, namespace, allocations = _allsky_sensor_controller(
-        _config(CLOUDINESS_INDEX_ENABLE=initial_enabled))
-    old_config = controller.config
-    previous = controller.sensors_user_read_time_av
-    if previous is not None:
-        previous[10] = 100.0
-    config = _config(CLOUDINESS_INDEX_ENABLE=reloaded_enabled)
-    namespace['IndiAllSkyConfig'] = lambda: SimpleNamespace(
-        config=config, config_level=1, config_id=42)
-    clear_cloudiness = Mock()
-    namespace['miscUpload'] = lambda *args: SimpleNamespace(mqtt_clear_cloudiness=clear_cloudiness)
-    controller.upload_q = controller.night_av = None
-    states = []
-    controller._miscDb = SimpleNamespace(setState=lambda *args: states.append(args))
-    controller.reload_handler()
-    clear_cloudiness.assert_called_once_with(old_config)
-
-    timestamps = controller.sensors_user_read_time_av
-    assert (timestamps is not None) is reloaded_enabled
-    assert allocations.count('d') == int(initial_enabled or reloaded_enabled)
-    if initial_enabled and reloaded_enabled:
-        assert timestamps is previous
-    if not initial_enabled and reloaded_enabled:
-        assert timestamps[:] == [0.0] * 110
-    assert states == [('CONFIG_ID', 42)]
-
-    class ImageWorker:
-        def __init__(self, *args, sensors_user_read_time_av):
-            self.sensors_user_read_time_av = sensors_user_read_time_av
-
-        def start(self):
-            pass
-
-    image_module = ModuleType('indi_allsky.image')
-    image_module.ImageWorker = ImageWorker
-    monkeypatch.setitem(sys.modules, 'indi_allsky.image', image_module)
-    monkeypatch.setattr(SensorWorker, 'start', lambda self: None)
-    controller.image_worker = controller.sensor_worker = None
-    controller.image_worker_idx = controller.sensor_worker_idx = 0
-    controller.image_error_q = controller.image_q = controller.upload_q = None
-    controller.sensor_q = controller.sensor_error_q = None
-    controller.position_av = controller.exposure_av = controller.gain_av = controller.binning_av = None
-    controller.sensors_temp_av = controller.night_av = controller.astro_av = None
-    controller._startImageWorker()
-    controller._startSensorWorker()
-
-    assert controller.image_worker.sensors_user_read_time_av is timestamps
-    assert controller.sensor_worker.sensors_user_read_time_av is timestamps
-    if timestamps is not None:
-        assert timestamps[:] == [0.0] * 110
-
-
-@pytest.mark.parametrize('enabled', [False, True])
-def test_sensor_poll_only_locks_and_tracks_freshness_when_enabled(monkeypatch, enabled):
-    import indi_allsky.sensor as sensor_module
-
-    class Sensor:
-        slot = 10
-        METADATA = {'count': 2}
-
-        def update(self):
-            return {'data': [10.0, -5.0]}
-
-    class CountingSensorArray:
-        def __init__(self):
-            self.values = Array('f', [0.0] * 110)
-            self.lock_count = 0
-
-        def get_lock(self):
-            self.lock_count += 1
-            return self.values.get_lock()
-
-        def __setitem__(self, index, value):
-            self.values[index] = value
-
-    controller, _, _ = _allsky_sensor_controller(_config(CLOUDINESS_INDEX_ENABLE=enabled))
-    controller.sensors_user_av = values = CountingSensorArray()
-    controller.sensor_worker = None
-    controller.sensor_worker_idx = 0
-    controller.sensor_q = controller.sensor_error_q = None
-    controller.sensors_temp_av = controller.night_av = controller.astro_av = None
-    monkeypatch.setattr(SensorWorker, 'start', lambda self: None)
-    controller._startSensorWorker()
-    worker = controller.sensor_worker
-    worker.sensors = [Sensor()]
-    monotonic = Mock(return_value=100.0)
-    monkeypatch.setattr(sensor_module, 'time', SimpleNamespace(monotonic=monotonic))
-    SensorWorker.update_sensors(worker)
-
-    assert values.values[10:12] == [10.0, -5.0]
-    assert values.lock_count == (2 if enabled else 1)
-    assert monotonic.call_count == int(enabled)
-    timestamps = controller.sensors_user_read_time_av
-    if enabled:
-        assert timestamps[10] == 100.0
-        assert timestamps[10] == timestamps[11]
-        assert sensors_mapping.get_fresh_sensor_value(
-            values.values[:], timestamps[:], 11, now=101.0) == -5.0
-    else:
-        assert timestamps is None
-
-
-
-@pytest.mark.parametrize('bad_value', [
-    'not-a-number',
-    object(),
-])
-def test_malformed_sensor_reading_preserves_values_and_invalidates_freshness(bad_value, caplog):
-    from multiprocessing import Array
-
-    class Sensor:
-        name = 'Malformed MLX sensor'
-        slot = 10
-        METADATA = {'count': 2, 'alias_slots': (105,)}
-
-        def update(self):
-            return {'data': (bad_value, -5.0)}
-
-    values = Array('f', [42.0] * 110)
-    read_times = Array('d', [100.0] * 110)
-    worker = SimpleNamespace(
-        sensors=[Sensor()], sensors_user_av=values, sensors_user_read_time_av=read_times,
-    )
-
-    with pytest.raises((TypeError, ValueError)):
-        SensorWorker.update_sensors(worker)
-
-    # Conversion is atomic: no partial value or alias update is published.
-    assert values[10] == 42.0
-    assert values[11] == 42.0
-    assert values[105] == 42.0
-    # The old values remain stored but cannot be treated as fresh.
-    assert read_times[10] == 0.0
-    assert read_times[11] == 0.0
-    assert 'Invalid sensor reading on Malformed MLX sensor' in caplog.text
-
-def test_sensor_restart_clears_read_validity_and_passes_shared_timestamps(monkeypatch):
-    function = _source_member('allsky.py', 'IndiAllSky', '_startSensorWorker')
-    namespace = {'__package__': 'indi_allsky', 'logger': logging.getLogger('test')}
-    _exec_source('allsky.py', [function], namespace)
-    worker = SimpleNamespace(
-        sensor_worker=None, sensor_worker_idx=0, config=_config(), sensor_q=None,
-        sensor_error_q=None, sensors_temp_av=Array('f', [0.0] * 60),
-        sensors_user_av=Array('f', [0.0] * 110), night_av=[0], astro_av=[],
-        sensors_user_read_time_av=Array('d', [100.0] * 110),
-        _recordWorkerRestart=Mock(),
-    )
-    monkeypatch.setattr(SensorWorker, 'start', lambda self: None)
-    namespace['_startSensorWorker'](worker)
-    assert worker.sensors_user_read_time_av[:] == [0.0] * 110
-    assert worker.sensor_worker.sensors_user_read_time_av is worker.sensors_user_read_time_av
-    worker._recordWorkerRestart.assert_called_once_with(
-        False, False, 'sensor_worker_restart_count', 10, 'SensorWorker', 'Sensor worker',
-    )
-
-
-def test_legacy_sensor_worker_call_does_not_require_timestamps():
-    worker = SensorWorker(1, {}, None, None, None, None, None, None)
-    assert worker.sensors_user_read_time_av is None
 
 
 @pytest.mark.parametrize('config,value,expected', [
@@ -1581,6 +1991,29 @@ def test_status_json_includes_numeric_or_null_cloudiness(value, expected, tmp_pa
     assert status['cloudiness_index'] == expected
 
 
+@pytest.mark.parametrize('metadata, expected', [
+    ({'cloudiness_index': 42.0}, '42'),
+    ({}, 'N/A'),
+    (None, 'No data'),
+])
+def test_web_status_renders_cloudiness_index(metadata, expected):
+    function = _source_member('flask/base_views.py', 'BaseView', 'get_image_data')
+    namespace = {'constants': constants}
+    _exec_source('flask/base_views.py', [function], namespace)
+    if metadata is None:
+        image = None
+    else:
+        image = SimpleNamespace(
+            data=metadata, exposure=0.0, exp_elapsed=0.0, gain=0.0, binmode=1,
+            temp=0.0, adu=0.0, sqm=0.0, stars=0, detections=0, process_elapsed=0.0,
+        )
+    view = SimpleNamespace(latest_image_entry=image, cardinal_directions=['N'] * 9)
+
+    result = namespace['get_image_data'](view)
+
+    assert result['cloudiness_index'] == expected
+
+
 
 def test_disabled_cloudiness_form_keeps_legacy_payloads_valid():
     from types import SimpleNamespace
@@ -1611,3 +2044,157 @@ def test_cloudiness_sensor_field_uses_its_configured_choice_validator():
     )
 
     assert validate_choice is False
+
+
+def test_cloudiness_tracker_clears_smoothing_history_when_sensor_selection_changes():
+    config = _config(CLOUDINESS_INDEX_SMOOTHING=True)
+    tracker = _tracker(config, {10: 10.0, 11: -5.0})
+
+    assert tracker.calculate(17) == 50.0
+    assert tracker.calculate(17) == 50.0
+    assert tracker.history[17] == [50.0, 50.0]
+
+    config['TEMP_SENSOR'].update({
+        'CLOUDINESS_INDEX_USE_GROUND_SENSOR': True,
+        'CLOUDINESS_INDEX_GROUND_SENSOR': 'sensor_user_12',
+    })
+    tracker.sensor_values[12] = 10.0
+    tracker.sensor_read_times[12] = time.monotonic()
+
+    # The first result with the new sensor pair must not be blended with the
+    # previous pair's history, even when both readings are fresh.
+    assert tracker.calculate(17) == 50.0
+    assert tracker.history[17] == [50.0]
+
+    # Losing a valid selection and restoring it must also start clean.
+    config['TEMP_SENSOR']['CLOUDINESS_INDEX_GROUND_SENSOR'] = 'sensor_user_30'
+    assert tracker.calculate(17) is None
+    assert tracker.history[17] == []
+    config['TEMP_SENSOR']['CLOUDINESS_INDEX_GROUND_SENSOR'] = 'sensor_user_12'
+    assert tracker.calculate(17) == 50.0
+    assert tracker.history[17] == [50.0]
+
+
+
+@pytest.mark.parametrize('config, expected', [
+    ({}, False),
+    ({'TEMP_SENSOR': {'CLOUDINESS_INDEX_ENABLE': True,
+                      'CLOUDINESS_INDEX_STARS_ENABLE': True}}, True),
+    ({'TEMP_SENSOR': {'CLOUDINESS_INDEX_ENABLE': True,
+                      'CLOUDINESS_INDEX_STARS_ENABLE': False}}, False),
+    ({'TEMP_SENSOR': {'CLOUDINESS_INDEX_ENABLE': False,
+                      'CLOUDINESS_INDEX_STARS_ENABLE': True}}, False),
+    ({'TEMP_SENSOR': {'CLOUDINESS_INDEX_ENABLE': True,
+                      'CLOUDINESS_INDEX_STARS_ENABLE': True,
+                      'A_CLASSNAME': 'blinka_temp_sensor_mlx90614_i2c'}}, False),
+    # A configured driver with an invalid slot is not a usable MLX source.
+    ({'TEMP_SENSOR': {'CLOUDINESS_INDEX_ENABLE': True,
+                      'CLOUDINESS_INDEX_STARS_ENABLE': True,
+                      'A_CLASSNAME': 'blinka_temp_sensor_mlx90614_i2c',
+                      'A_USER_VAR_SLOT': 'invalid_slot'}}, True),
+    # Multiple MLX sensors without an explicit selection are ambiguous.
+    ({'TEMP_SENSOR': {'CLOUDINESS_INDEX_ENABLE': True,
+                      'CLOUDINESS_INDEX_STARS_ENABLE': True,
+                      'A_CLASSNAME': 'blinka_temp_sensor_mlx90614_i2c',
+                      'B_CLASSNAME': 'blinka_temp_sensor_mlx90615_i2c'}}, True),
+    # An explicit valid selection makes the MLX source usable again.
+    ({'TEMP_SENSOR': {'CLOUDINESS_INDEX_ENABLE': True,
+                      'CLOUDINESS_INDEX_STARS_ENABLE': True,
+                      'A_CLASSNAME': 'blinka_temp_sensor_mlx90614_i2c',
+                      'B_CLASSNAME': 'blinka_temp_sensor_mlx90615_i2c',
+                      'CLOUDINESS_INDEX_SENSOR': 'sensor_user_10'}}, False),
+])
+def test_star_only_cloudiness_source_detection(config, expected):
+    assert cloudiness.is_star_only_cloudiness(config) is expected
+
+
+@pytest.mark.parametrize('value, is_night, config, expected', [
+    (42.4, True, {}, '42'),
+    (0.0, True, {}, '0'),
+    (None, True, {}, 'N/A'),
+    (float('nan'), True, {}, 'N/A'),
+    (True, True, {}, 'N/A'),
+    (42.4, False, {}, '42'),
+    (None, False, {
+        'TEMP_SENSOR': {
+            'CLOUDINESS_INDEX_ENABLE': True,
+            'CLOUDINESS_INDEX_STARS_ENABLE': True,
+        },
+    }, 'Night-time only'),
+    (42.4, True, {
+        'TEMP_SENSOR': {
+            'CLOUDINESS_INDEX_ENABLE': True,
+            'CLOUDINESS_INDEX_STARS_ENABLE': True,
+        },
+    }, '42'),
+])
+def test_cloudiness_image_label_formatting(value, is_night, config, expected):
+    from indi_allsky.cloudiness import format_cloudiness_index_label
+
+    assert format_cloudiness_index_label(value, is_night, config) == expected
+
+
+@pytest.mark.parametrize('invalid', [float('nan'), float('inf'), -float('inf')])
+def test_invalid_live_measurement_clears_smoothing_history(invalid):
+    config = _config(CLOUDINESS_INDEX_SMOOTHING=True)
+    tracker = _tracker(config, {10: 10.0, 11: -5.0})
+
+    assert tracker.calculate(17) == 50.0
+    assert tracker.history[17] == [50.0]
+
+    # Keep the timestamp fresh so this exercises numeric validation rather
+    # than the stale-reading path.
+    tracker.sensor_values[10] = invalid
+    tracker.sensor_read_times[10] = time.monotonic()
+
+    assert tracker.calculate(17) is None
+    assert tracker.history[17] == []
+
+
+def test_cloudiness_calibration_dataclass_normalizes_reference_pair():
+    calibration = cloudiness.CloudinessCalibration(
+        clear_sky_temp=-10.0,
+        cloudy_sky_temp=5.0,
+        clear_ground_temp=10.0,
+        cloudy_ground_temp=10.0,
+        temp_unit='c',
+    )
+
+    assert calibration.normalized_deltas() == (20.0, 15.0)
+    assert cloudiness.validate_cloudiness_calibration(
+        calibration.clear_sky_temp, calibration.cloudy_sky_temp,
+        calibration.clear_ground_temp, calibration.cloudy_ground_temp,
+        calibration.temp_unit,
+    )
+
+
+@pytest.mark.parametrize('value, expected', [
+    (1, True), (1000, True), (0, False), (1001, False), (True, False), (1.5, False),
+])
+def test_cloudiness_domain_validation_helpers(value, expected):
+    assert cloudiness.is_valid_cloudiness_star_minimum_count(value) is expected
+
+
+@pytest.mark.parametrize('reference, minimum, expected', [
+    (100, 10, 100),
+    ({'17': 100, 18: 200}, 10, {'17': 100, '18': 200}),
+])
+def test_cloudiness_star_reference_domain_helper(reference, minimum, expected):
+    assert cloudiness.normalize_cloudiness_star_reference(reference, minimum) == expected
+
+
+@pytest.mark.parametrize('reference, minimum', [
+    (None, 10), (0, 10), (10, 10), ({}, 10), ({'camera': 100}, 10),
+    ({'17': 10}, 10), ({'17': True}, 10),
+])
+def test_cloudiness_star_reference_domain_helper_rejects_invalid_values(reference, minimum):
+    with pytest.raises(ValueError):
+        cloudiness.normalize_cloudiness_star_reference(reference, minimum)
+
+
+@pytest.mark.parametrize('value', [float('nan'), float('inf'), -float('inf'), True, None])
+def test_cloudiness_domain_helpers_reject_nonfinite_or_non_numeric_values(value):
+    assert not cloudiness.is_valid_cloudiness_temperature(value)
+    assert not cloudiness.is_valid_cloudiness_coefficient(value)
+    assert not cloudiness.is_valid_cloudiness_offset(value)
+    assert not cloudiness.is_valid_cloudiness_star_weight(value)

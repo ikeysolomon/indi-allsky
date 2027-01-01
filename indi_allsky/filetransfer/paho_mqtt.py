@@ -1,6 +1,7 @@
 from .generic import GenericFileTransfer
 from .exceptions import AuthenticationFailure
 from .exceptions import ConnectionFailure
+from .exceptions import CertificateValidationFailure
 from .exceptions import TransferFailure
 
 from pathlib import Path
@@ -136,7 +137,7 @@ class paho_mqtt(GenericFileTransfer):
         except socket.timeout as e:
             raise ConnectionFailure(str(e)) from e
         except ssl.SSLCertVerificationError as e:
-            raise ConnectionFailure(str(e)) from e
+            raise CertificateValidationFailure(str(e)) from e
         except ConnectionRefusedError as e:
             raise ConnectionFailure(str(e)) from e
         except OSError as e:

@@ -169,12 +169,13 @@ editor still changes the local configuration.
 
 ## Chart Sources
 
-[The shared model](../../indi_allsky/charts.py) defines stable chart IDs, numeric
-sources, labels, and validation. MLX cloudiness is available as the named
-`cloudiness_index` source; missing readings remain gaps. Sensor readings,
-including wind speed, are also available through their `sensor_user_N` or
-`sensor_temp_N` image metadata slots. New named sources need an entry in
-`METADATA_SOURCES` and the configuration form's `CUSTOM_CHART_choices`.
+The [shared model](../../indi_allsky/charts.py) defines stable chart IDs, numeric
+sources, labels, and validation. The cloudiness index is available as a named
+source for both browser and saved-image charts; missing readings appear as gaps.
+Other sensor readings, including wind speed, are available through existing
+`sensor_user_N` or `sensor_temp_N`
+image metadata slots. New named sources need an entry in `METADATA_SOURCES` and
+the configuration form's `CUSTOM_CHART_choices`.
 
 Capture publishes dynamic definitions for synced cameras. Local cameras use
 current settings; remote selections match IDs, falling back to source keys.

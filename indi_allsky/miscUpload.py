@@ -3,6 +3,7 @@ from datetime import datetime
 import logging
 
 from . import constants
+from . import cloudiness_mqtt
 
 from .flask import db
 
@@ -949,11 +950,7 @@ class miscUpload(object):
 
     def mqtt_clear_cloudiness(self, previous_config):
         """Queue one retained-topic clear when cloudiness is disabled."""
-        was_enabled = previous_config.get('TEMP_SENSOR', {}).get('CLOUDINESS_INDEX_ENABLE', False)
-        is_enabled = self.config.get('TEMP_SENSOR', {}).get('CLOUDINESS_INDEX_ENABLE', False)
-        mqtt_was_enabled = previous_config.get('MQTTPUBLISH', {}).get('ENABLE', False)
-        mqtt_is_enabled = self.config.get('MQTTPUBLISH', {}).get('ENABLE', False)
-        if not was_enabled or is_enabled or not (mqtt_was_enabled or mqtt_is_enabled):
+        if not cloudiness_mqtt.should_queue_cloudiness_clear(previous_config, self.config):
             return
 
         mqtt_task = IndiAllSkyDbTaskQueueTable(

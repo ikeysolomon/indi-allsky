@@ -6089,6 +6089,13 @@
       --btn-p: 0.5rem;
       --size: calc(var(--size-field, 0.25rem) * 6);
     }
+    .tw\:textarea-sm {
+      --font-size-min: 0.75rem;
+    }
+    .tw\:floating-label:has(.tw\:textarea-sm) {
+      --top-mul: 4;
+      --font-size: 0.75rem;
+    }
     .tw\:badge-error {
       --badge-color: var(--color-error);
       --badge-fg: var(--color-error-content);

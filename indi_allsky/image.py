@@ -34,7 +34,8 @@ from fractions import Fraction
 
 from . import constants
 from . import asi676mc
-from . import sensors_mapping
+from .cloudiness import CloudinessTracker
+from .cloudiness import resolve_cloudiness_sensor_indices
 from .charts import render_capture_charts
 from .cloudiness import CloudinessTracker
 
@@ -101,7 +102,7 @@ class ImageWorker(Process):
         self.name = 'Image-{0:d}'.format(idx)
 
         self.config = config
-        sensors_mapping.resolve_cloudiness_sensor_indices(self.config)
+        resolve_cloudiness_sensor_indices(self.config)
 
         self.error_q = error_q
         self.image_q = image_q
@@ -440,8 +441,6 @@ class ImageWorker(Process):
             #task.setFailed('Bad Image: {0:s}'.format(str(filename_p)))
             return
 
-        i_ref.cloudiness_index = self.cloudiness_tracker.calculate(camera.id)
-
         # Purple-frame handling deliberately precedes both pre-dark and
         # post-dark standard FITS saving. In active repair mode those outputs
         # therefore contain the restored mosaic; diagnostic FITS below retain
@@ -689,6 +688,21 @@ class ImageWorker(Process):
         # star detection
         if self.night_av[constants.NIGHT_NIGHT] and self.config.get('DETECT_STARS', True):
             self.image_processor.detectStars()
+
+
+        # Star counts are only a useful cloudiness input after night-time
+        # detection has completed. The tracker keeps MLX authoritative by day.
+        detected_stars = getattr(i_ref, 'stars', None)
+        detection_success = bool(getattr(i_ref, 'star_detection_success', False))
+        star_count = len(detected_stars) if detection_success and detected_stars is not None else None
+        i_ref.cloudiness_index = self.cloudiness_tracker.calculate(
+            camera.id,
+            star_count=star_count,
+            is_night=bool(self.night_av[constants.NIGHT_NIGHT]),
+            star_detection_success=detection_success,
+            sun_altitude=self.image_processor.astrometric_data['sun_alt'],
+            moon_altitude=self.image_processor.astrometric_data['moon_alt'],
+        )
 
 
         # additional draw code
@@ -963,6 +977,8 @@ class ImageWorker(Process):
             image_add_data['windspeed_display'] = self.config.get('WINDSPEED_DISPLAY', 'ms')
 
 
+            if isinstance(i_ref.cloudiness_index, (int, float)):
+                image_add_data['cloudiness_index'] = i_ref.cloudiness_index
             if self.image_processor.chart_label_bounds:
                 image_add_data['chart_label_bounds'] = [list(bound) for bound in self.image_processor.chart_label_bounds]
 

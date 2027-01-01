@@ -24,6 +24,7 @@ from sqlalchemy import or_
 
 from . import constants
 from . import asi676mc
+from .cloudiness import format_cloudiness_index_label
 
 from . import stretch as stretch_classes
 from .overlay.orb import IndiAllskyOrbGenerator
@@ -2230,7 +2231,11 @@ class ImageProcessor(object):
 
         i_ref = self.getLatestImage()
 
+        # A completed detection is successful even when it finds no stars.
+        # Detector failures leave the result unavailable.
+        i_ref.star_detection_success = False
         i_ref.stars = self._detectStars(i_ref)
+        i_ref.star_detection_success = i_ref.stars is not None
 
 
     def _detectStars(self, i_ref):
@@ -3575,11 +3580,11 @@ class ImageProcessor(object):
         label_data['wind_speed'] = self.sensors_user_av[constants.SENSOR_USER_WIND_SPEED]
 
 
-        cloudiness_index = i_ref.cloudiness_index
-        if not isinstance(cloudiness_index, (int, float)):
-            label_data['cloudiness_index'] = 'N/A'
-        else:
-            label_data['cloudiness_index'] = '{0:0.0f}'.format(cloudiness_index)
+        label_data['cloudiness_index'] = format_cloudiness_index_label(
+            i_ref.cloudiness_index,
+            self.night_av[constants.NIGHT_NIGHT],
+            self.config,
+        )
 
 
         # dew heater
@@ -4922,6 +4927,7 @@ class ImageData(object):
         self._sqm_value = None
         self._lines = list()
         self._stars = list()
+        self.star_detection_success = False
 
         self._uptime = int(time.time() - psutil.boot_time())
 

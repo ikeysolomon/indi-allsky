@@ -17,6 +17,7 @@ import psutil
 import pytest
 
 from indi_allsky import asi676mc, constants, sensor_slots
+from indi_allsky import cloudiness_constants
 from indi_allsky.devices import sensors
 from indi_allsky.devices.exceptions import DeviceControlException, SensorException
 from indi_allsky.exceptions import ConfigSaveException
@@ -52,6 +53,8 @@ def config_endpoint(monkeypatch, tmp_path):
         isinstance(node, ast.ImportFrom) and node.level == 1 and node.module in (None, 'models')
     )]
     namespace.update(__package__='indi_allsky.flask')
+    namespace.update({name: value for name, value in vars(cloudiness_constants).items()
+                      if name.startswith('CLOUDINESS_')})
     execute(forms.body, namespace)
     namespace.update(
         SENSOR_DEFAULTS=sensor_slots.SENSOR_DEFAULTS, SENSOR_LETTERS=sensor_slots.SENSOR_LETTERS,
@@ -203,6 +206,73 @@ def test_new_mlx_slot_is_available_in_cloudiness_form(config_endpoint, monkeypat
     slot = sensor_slots.SENSOR_DEFAULTS[letter]['USER_VAR_SLOT']
     assert slot in dict(form.TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR.choices['MLX Cloudiness Sensors'])
     assert slot in dict(form.TEMP_SENSOR__CLOUDINESS_INDEX_GROUND_SENSOR.choices['Temperature Sensors'])
+@pytest.mark.parametrize('letter', ['G', 'Z'])
+def test_extended_cloud_sensor_configuration_survives_save_reload(config_endpoint, letter):
+    client, Config, _, context = config_endpoint
+    payload = client.get('/config').get_json()
+    payload.update({
+        f'TEMP_SENSOR__{letter}_CLASSNAME': 'blinka_temp_sensor_mlx90614_i2c',
+        f'TEMP_SENSOR__{letter}_USER_VAR_SLOT': 'sensor_user_35',
+        'TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE': True,
+        'TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR': 'sensor_user_35',
+        'TEMP_SENSOR__CLOUDINESS_INDEX_CLEAR_TEMP': -20.0,
+        'TEMP_SENSOR__CLOUDINESS_INDEX_CLOUDY_TEMP': 10.0,
+        'TEMP_SENSOR__CLOUDINESS_INDEX_CLEAR_GROUND_TEMP': 10.0,
+        'TEMP_SENSOR__CLOUDINESS_INDEX_CLOUDY_GROUND_TEMP': 10.0,
+    })
+    response = client.post('/config', json=payload)
+    assert response.status_code == 200, response.get_json()
+    assert Config().config['TEMP_SENSOR']['CLOUDINESS_INDEX_SENSOR'] == 'sensor_user_35'
+    reloaded = client.get('/config').get_json()
+    assert reloaded['TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE'] is True
+    assert reloaded[f'TEMP_SENSOR__{letter}_CLASSNAME'] == 'blinka_temp_sensor_mlx90614_i2c'
+    with flask.current_app.test_request_context():
+        form = context()['form_config']
+        choices = form.TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR.choices
+        assert 'sensor_user_35' in dict(choices['MLX Cloudiness Sensors'])
+        assert form.cloud_sensor_labels['blinka_temp_sensor_mlx90614_i2c']
+
+
+def test_star_only_cloudiness_settings_survive_save_reload_and_remain_usable(config_endpoint):
+    from indi_allsky.cloudiness import calculate_cloudiness_from_star_count
+
+    client, Config, _, _ = config_endpoint
+    payload = client.get('/config').get_json()
+    payload.update({
+        'DETECT_STARS': True,
+        'TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE': True,
+        'TEMP_SENSOR__CLOUDINESS_INDEX_STARS_ENABLE': True,
+        'TEMP_SENSOR__CLOUDINESS_INDEX_STARS_MIN_COUNT': 15,
+        'TEMP_SENSOR__CLOUDINESS_INDEX_STARS_CLEAR_COUNT': json.dumps({'17': 115}),
+        'TEMP_SENSOR__CLOUDINESS_INDEX_STARS_WEIGHT': 0.35,
+    })
+
+    response = client.post('/config', json=payload)
+    assert response.status_code == 200, response.get_json()
+
+    saved = Config().config['TEMP_SENSOR']
+    assert saved['CLOUDINESS_INDEX_STARS_ENABLE'] is True
+    assert saved['CLOUDINESS_INDEX_STARS_MIN_COUNT'] == 15
+    assert saved['CLOUDINESS_INDEX_STARS_CLEAR_COUNT'] == {'17': 115}
+
+    reloaded = client.get('/config').get_json()
+    assert reloaded['TEMP_SENSOR__CLOUDINESS_INDEX_STARS_ENABLE'] is True
+    assert reloaded['TEMP_SENSOR__CLOUDINESS_INDEX_STARS_MIN_COUNT'] == 15
+    assert json.loads(reloaded['TEMP_SENSOR__CLOUDINESS_INDEX_STARS_CLEAR_COUNT']) == {'17': 115}
+
+    # The persisted star-only calibration still produces a usable index.
+    assert calculate_cloudiness_from_star_count(
+        65,
+        saved['CLOUDINESS_INDEX_STARS_CLEAR_COUNT']['17'],
+        saved['CLOUDINESS_INDEX_STARS_MIN_COUNT'],
+    ) == 50.0
+
+    # Older clients may omit the newly added field; retain the saved floor.
+    legacy_payload = dict(reloaded)
+    legacy_payload.pop('TEMP_SENSOR__CLOUDINESS_INDEX_STARS_MIN_COUNT')
+    response = client.post('/config', json=legacy_payload)
+    assert response.status_code == 200, response.get_json()
+    assert Config().config['TEMP_SENSOR']['CLOUDINESS_INDEX_STARS_MIN_COUNT'] == 15
 
 
 def test_omitted_configured_sensor_is_still_validated(config_endpoint):

@@ -459,7 +459,6 @@ class CaptureWorker(Process):
                 if bool(self.night_av[constants.NIGHT_NIGHT]) != self.night:
                     ### Change between day and night
 
-                    if bool(self.night_av[constants.NIGHT_NIGHT]):
                     self.reconfigure_camera = True
 
                     # update transition time
@@ -502,7 +501,6 @@ class CaptureWorker(Process):
 
                 elif self.night and bool(self.night_av[constants.NIGHT_MOONMODE]) != self.moonmode:
                     # Switch between night non-moonmode and moonmode
-                    if bool(self.night_av[constants.NIGHT_MOONMODE]):
                     self.reconfigure_camera = True
 
                 elif loop_start_time > self.next_forced_transition_time:

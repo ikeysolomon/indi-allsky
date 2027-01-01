@@ -1678,12 +1678,12 @@ def test_moon_composite_failures_survive_normal_frames_and_retry_after_ten_minut
     worker.moonmode = False
     worker.moonmode = True
     worker.shoot(0.1, 75, 1, sync=False)
-    client.beginMoonComposite.assert_not_called()
+    assert client._moon_capture.long_request is None
     assert worker.moon_composite_failures == 1
 
     now[0] = 700.0
     worker.shoot(0.1, 75, 1, sync=False)
-    client.beginMoonComposite.assert_called_once_with(0.1, 75, 1)
+    assert client._moon_capture.long_request == (0.1, 75, 1)
     client.clearMoonComposite()
 
     worker._recoverMoonComposite('second bracket failed')

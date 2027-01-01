@@ -38,8 +38,13 @@ slots 10-59: each device starts at its **Initial Slot** and multi-probe devices
 use consecutive slots. When a driver is selected, the editor suggests a free
 starting slot; overlapping or out-of-range slots are rejected when saving.
 
-I2C and other non-pin sensors may leave both pin fields empty. SPI, DHT, and
-FC37 rain sensors require a primary pin.
+I2C and other non-pin Blinka sensors may leave both pin fields empty; saving
+these configurations does not require loading GPIO modules. SPI, DHT, FC37, and WH-SP-RG
+rain sensors still require a primary pin. Any supplied pin is validated, and
+GPIO initialization failures are reported on the affected device's fields.
+Reading labels are isolated per configuration form, so removing or reconfiguring
+a sensor does not leave stale labels in subsequent forms. Removing a sensor does
+not change chart settings; review any affected sources on the Charts page.
 
 Contributors: see [Sensor Slots Details](Sensor-Slots-Details) for defaults,
 fallback behavior, and the code map.
@@ -108,8 +113,8 @@ There are 60 (0-59) sensor slots for user data.
 Select **WH-SP-WS01 Cup Anemometer** in any sensor slot and set that slot's **Pin/Port 1** to the GPIO input connected to the anemometer pulse wire. The sensor counts switch closures continuously with 20 ms debounce and converts them using the WH-SP-WS01 rate of 2.4 km/h per pulse per second. Each reading is the average since the previous reading; the interval uses a monotonic clock, so NTP or manual clock changes (common on a Pi without a real-time clock) cannot distort it. The reported value follows the global Wind Speed Display setting.
 
 Use `{wind_speed:0.1f}` in an image-label or web-status template to show the current wind speed. The selected slot also records the numeric value in its normal user-sensor slot.
-When multiple WH-SP-WS01 sensors are configured, their individual slots remain
-available but the global wind-speed alias is unavailable because it is ambiguous.
+When multiple anemometers are configured, the global `{wind_speed}` alias is
+unavailable; use the individual user-sensor slots instead.
 
 #### Wiring and units
 

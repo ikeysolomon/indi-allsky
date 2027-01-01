@@ -13,6 +13,7 @@ from flask_sqlalchemy import SQLAlchemy
 
 from indi_allsky.exceptions import ConfigSaveException
 from indi_allsky.lens_solver.calibration import displacement
+from indi_allsky.moon_sky import MoonSkyGuide, alignment_values
 from indi_allsky.sensor_slots import SENSOR_DEFAULTS
 from tests.flask.views.test_virtualsky import run_node
 from tests.lens_solver.test_calibration import saved_model
@@ -125,8 +126,11 @@ def config_store(endpoint):
     app, view, namespace, saved = endpoint
     path = Path(__file__).resolve().parents[3] / 'indi_allsky/config.py'
     tree = ast.parse(path.read_text(encoding='utf-8'))
-    tree.body = [n for n in tree.body if isinstance(n, ast.ClassDef)
-                 and n.name in ('IndiAllSkyConfigBase', 'IndiAllSkyConfig')]
+    tree.body = [n for n in tree.body if (
+        isinstance(n, ast.ClassDef) and n.name in ('IndiAllSkyConfigBase', 'IndiAllSkyConfig')
+    ) or (
+        isinstance(n, ast.ImportFrom) and n.level == 1 and n.module == 'sensor_slots'
+    )]
     scope = dict(__name__='indi_allsky.config', __package__='indi_allsky',
                  OrderedDict=OrderedDict, Path=Path, app=app, datetime=datetime,
                  timezone=timezone, ConfigSaveException=ConfigSaveException,
@@ -162,6 +166,13 @@ def test_calibration_survives_real_config_save_and_reload(config_store, version)
             response = app.make_response(view.dispatch_request())
         assert response.status_code == 200, response.get_json()
         reloaded = cls()
+        alignment = reloaded.config['VIRTUALSKY']['ALIGNMENT']
+        assert alignment['source'] == 'manual'
+        assert alignment['geometry'] == alignment_values(reloaded.config)
+        assert MoonSkyGuide(reloaded.config).is_aligned(SimpleNamespace(
+            camera_uuid='test-camera', binning=1,
+            hdulist=[SimpleNamespace(data=SimpleNamespace(shape=(1520, 2028)))],
+        ))
         assert reloaded.config['VIRTUALSKY']['CALIBRATION'] == calibration
         assert reloaded.config['VIRTUALSKY']['CALIBRATION_ENABLED'] is enabled
         assert reloaded.config['VIRTUALSKY']['RADIAL_DISTORTION'] == (0.08 if version == 2 else 0)

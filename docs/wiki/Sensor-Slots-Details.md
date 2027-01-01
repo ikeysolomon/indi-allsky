@@ -22,13 +22,9 @@ A-Z device slot behavior and implementation details for contributors.
 - **Remove** hides the card and resets every field for that letter to its
   defaults, so the removed device's label, pins, address, slot, and template are
   not submitted or shown again when the letter is re-added.
-- Remove also resets the names of the device's reading slots in the
-  `CHARTS__CUSTOM_SLOT_*` dropdowns to `User Slot N`. Chart slots cannot be
-  empty, so any that use those readings (the device's full consecutive range)
-  are switched to `sensor_user_0` (camera temperature), which is always present
-  and never an A-Z reading slot, and a note is shown on the chart field. The
-  change is saved with the form. Dew heater and fan slot settings are not
-  changed.
+- Removing a configured sensor leaves chart, dew heater, and fan settings
+  unchanged. The editor warns users to review affected sources on the Charts
+  page.
 - Drivers whose metadata has no valid reading count are left for server
   validation, which reports the error on the driver field.
 - Overlap and capacity checks run on the server for every letter with a driver.
@@ -48,8 +44,8 @@ A-Z device slot behavior and implementation details for contributors.
 - Driver metadata must include `labels` and `types` as lists or tuples with
   exactly `count` entries: text labels and integer type identifiers (not
   booleans). Zero-reading drivers must provide empty sequences.
-- Reading and chart labels are built per configuration form, so removed or
-  reconfigured sensors do not leave stale labels.
+- Reading labels in the configuration form are isolated per form, so removed
+  or reconfigured sensors do not leave stale labels in subsequent forms.
 
 ## Maintainer map
 - [sensor_slots.py](../../indi_allsky/sensor_slots.py): letters, defaults, slot

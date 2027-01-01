@@ -2,7 +2,8 @@
 
 Select **Charts > Manage charts** to open the settings below the chart grid.
 Settings start closed when entering or returning to the Charts page, including
-after saving; select **Manage charts** again to reopen them.
+after saving; select **Manage charts** again to reopen them. A direct link ending
+in `#chart-settings` opens the settings.
 Add, remove, or reorder custom charts, then select **Save Configuration** at the
 top of the settings. **Reload on Save** defaults to unchecked and chart edits
 leave your choice unchanged. Select it to restart capture and apply saved-image
@@ -166,14 +167,14 @@ when saving. Browser and saved-image renderers use the same normalized model.
 For remote cameras, selections are mapped to remote IDs by ID or source; the
 editor still changes the local configuration.
 
-## Future Sources
+## Chart Sources
 
 [The shared model](../../indi_allsky/charts.py) defines stable chart IDs, numeric
-sources, labels, and validation. Future windspeed or MLX cloudiness features can
-publish readings in existing `sensor_user_N` or `sensor_temp_N` image metadata
-slots without changing either renderer. Dedicated named sources need an entry in
+sources, labels, and validation. MLX cloudiness is available as the named
+`cloudiness_index` source; missing readings remain gaps. Sensor readings,
+including wind speed, are also available through their `sensor_user_N` or
+`sensor_temp_N` image metadata slots. New named sources need an entry in
 `METADATA_SOURCES` and the configuration form's `CUSTOM_CHART_choices`.
-This implementation does not depend on those pending sensor PRs.
 
 Capture publishes dynamic definitions for synced cameras. Local cameras use
 current settings; remote selections match IDs, falling back to source keys.

@@ -38,7 +38,7 @@
             : value;
         return Number.isFinite(timestamp)
             ? new Date(timestamp * 1000).toLocaleTimeString([], {
-                hour: '2-digit', minute: '2-digit', second: '2-digit',
+                hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
             })
             : '';
     }
@@ -353,9 +353,7 @@
                                         if (!this.chart.$historyClock) return '';
                                         return formatAxisClock(this.chart.$historyClock - (this.max - value) * 1000);
                                     }
-                                    return new Date(value * 1000).toLocaleTimeString([], {
-                                        hour: '2-digit', minute: '2-digit', second: '2-digit',
-                                    });
+                                    return formatAxisClock(value * 1000);
                                 } : function(value) {
                                     const label = this.getLabelForValue(value);
                                     return identifier === 'histogram' ? label : String(label).slice(0, 5);

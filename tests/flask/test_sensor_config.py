@@ -160,6 +160,32 @@ def test_spi_and_dht_sensor_validation_requires_pin(flask_app, monkeypatch):
         assert 'PIN must be defined' in form.TEMP_SENSOR__A_PIN_1.errors
 
 
+@pytest.mark.parametrize('letter, index', [('A', 10), ('F', 55), ('Z', 58)])
+def test_mlx_cloud_and_ambient_choices_initialize_and_render(flask_app, letter, index):
+    with flask_app.test_request_context():
+        data = _get_dummy_form_data()
+        slot = f'sensor_user_{index}'
+        data[f'TEMP_SENSOR__{letter}_CLASSNAME'] = 'blinka_temp_sensor_mlx90614_i2c'
+        data[f'TEMP_SENSOR__{letter}_USER_VAR_SLOT'] = slot
+        data[f'TEMP_SENSOR__{letter}_LABEL'] = 'Cloud sensor'
+        data['TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE'] = True
+        data['TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR'] = slot
+        data['TEMP_SENSOR__CLOUDINESS_INDEX_GROUND_SENSOR'] = slot
+
+        form = IndiAllskyConfigForm(data=data)
+        cloud_field = form.TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR
+        ground_field = form.TEMP_SENSOR__CLOUDINESS_INDEX_GROUND_SENSOR
+
+        assert slot in dict(cloud_field.choices['MLX Cloudiness Sensors'])
+        assert slot in dict(ground_field.choices['Temperature Sensors'])
+        assert f'sensor_user_{index + 1}' not in dict(ground_field.choices['Temperature Sensors'])
+        assert 'Cloud sensor' in form.SENSOR_SLOT_choices['User Sensors'][index][1]
+        for field in (cloud_field, ground_field, form.FAN__TEMP_USER_VAR_SLOT):
+            assert field.validate(form)
+            assert all(isinstance(choice, tuple) for group in field.choices.values() for choice in group)
+            assert f'value="{slot}"' in field()
+
+
 @pytest.mark.parametrize('letter', ['A', 'G', 'Z'])
 def test_sensor_labels_render_in_control_choices(flask_app, letter):
     with flask_app.test_request_context():
@@ -173,12 +199,12 @@ def test_sensor_labels_render_in_control_choices(flask_app, letter):
 
         assert not getattr(form, f'TEMP_SENSOR__{letter}_CLASSNAME').process_errors
         assert isinstance(form.SENSOR_SLOT_choices['User Sensors'][59], tuple)
-        field = form.FAN__TEMP_USER_VAR_SLOT
-        assert 'Roof probe' in field.choices['User Sensors'][59][1]
-        assert field.validate(form)
-        rendered = field()
-        assert 'Roof probe' in rendered
-        assert 'value="sensor_user_59"' in rendered
+        for field in (form.FAN__TEMP_USER_VAR_SLOT, form.DEW_HEATER__TEMP_USER_VAR_SLOT):
+            assert 'Roof probe' in field.choices['User Sensors'][59][1]
+            assert field.validate(form)
+            rendered = field()
+            assert 'Roof probe' in rendered
+            assert 'value="sensor_user_59"' in rendered
 
 
 def test_slot_choices_instance_isolation(flask_app):

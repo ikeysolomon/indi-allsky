@@ -81,13 +81,15 @@ test('Solve and Save send checkbox booleans, including unchecked values', () => 
     const source = fs.readFileSync(path.join(__dirname, '../../../indi_allsky/flask/templates/virtualsky.html'), 'utf8');
     const script = source.slice(source.indexOf('const SOLVE_FIELDS'), source.indexOf('// Outcome-conditional'));
     for (const h of [false, true]) for (const v of [false, true]) {
-        const context = vm.createContext({camera_id: 7, camera_altitude: 54, precession: true, lensCalibration: null, $: selector => ({
+        const context = vm.createContext({camera_id: 7, camera_altitude: 54, precession: true, last_image_timestamp: 123,
+            lensCalibration: null, $: selector => ({
             on() {}, val: () => '25', prop: key => { assert.equal(key, 'checked'); return selector === '#FLIP_H' ? h : v; }
         })});
         vm.runInContext(script, context);
         for (const action of ['solve', 'save']) {
             const result = context.solverPayload(action);
             assert.equal(result.FLIP_H, h); assert.equal(result.FLIP_V, v);
+            assert.equal(result.timestamp, action === 'save' ? 123 : undefined);
         }
     }
 });
@@ -120,7 +122,7 @@ test('alignment changes discard corrections before a single redraw and Save', ()
     const changes = [];
     let redraws = 0;
     const context = vm.createContext({window: {}, document: {}, img: {}, json_data: {image_list: [{}]},
-        camera_id: 7, camera_altitude: 54, precession: true, lensCalibration: null,
+        camera_id: 7, camera_altitude: 54, precession: true, last_image_timestamp: 123, lensCalibration: null,
         showImage() {
             assert.equal(context.lensCalibration, null);
             redraws++;

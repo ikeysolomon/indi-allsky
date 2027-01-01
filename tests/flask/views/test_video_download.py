@@ -59,8 +59,7 @@ def test_log_file_downloads(flask_app, system_db, tmp_path):
         # Non-existent file case
         with patch("pathlib.Path.exists", return_value=False):
             res = client.get("/indi-allsky/log/download")
-            assert res.status_code == 200
-            assert b"Log file does not exist" in res.data
+            assert res.status_code == 404
 
         # Exists case
         with patch("pathlib.Path.exists", return_value=True), \

@@ -132,6 +132,7 @@ const field_names = [
     'CCD_CONFIG__NIGHT__BINNING',
     'CCD_CONFIG__MOONMODE__GAIN',
     'CCD_CONFIG__MOONMODE__BINNING',
+    'MOON_COMPOSITE__EXPOSURE',
     'CCD_CONFIG__DAY__GAIN',
     'CCD_CONFIG__DAY__BINNING',
     'CCD_CONFIG__EXPOSURE_CLASSNAME',
@@ -585,6 +586,15 @@ const field_names = [
     'TEMP_SENSOR__{{ letter }}_{{ field }}',
     {% endfor %}
     {% endfor %}
+    'TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR',
+    'TEMP_SENSOR__CLOUDINESS_INDEX_GROUND_SENSOR',
+    'TEMP_SENSOR__CLOUDINESS_INDEX_TEMP_UNIT',
+    'TEMP_SENSOR__CLOUDINESS_INDEX_CLEAR_TEMP',
+    'TEMP_SENSOR__CLOUDINESS_INDEX_CLOUDY_TEMP',
+    'TEMP_SENSOR__CLOUDINESS_INDEX_CLEAR_GROUND_TEMP',
+    'TEMP_SENSOR__CLOUDINESS_INDEX_CLOUDY_GROUND_TEMP',
+    'TEMP_SENSOR__CLOUDINESS_INDEX_COEFFICIENT',
+    'TEMP_SENSOR__CLOUDINESS_INDEX_OFFSET',
     'TEMP_SENSOR__OPENWEATHERMAP_APIKEY',
     'TEMP_SENSOR__WUNDERGROUND_APIKEY',
     'TEMP_SENSOR__ASTROSPHERIC_APIKEY',
@@ -652,6 +662,7 @@ const field_names = [
 ];
 
 const checkbox_field_names = [
+    'MOON_COMPOSITE__ENABLE',
     'ENCRYPT_PASSWORDS',
     'SMOKE_ENABLE',
     'CAMERA_SQM__ENABLE',
@@ -789,6 +800,10 @@ const checkbox_field_names = [
     'VIRTUALSKY__SHOWPLANETLABELS',
     'TEMP_SENSOR__DHT_USE_PULSEIO',
     'TEMP_SENSOR__FC37_ACTIVE_LOW',
+    'TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE',
+    'TEMP_SENSOR__CLOUDINESS_INDEX_SHOW_TUNING',
+    'TEMP_SENSOR__CLOUDINESS_INDEX_SMOOTHING',
+    'TEMP_SENSOR__CLOUDINESS_INDEX_USE_GROUND_SENSOR',
     'TEMP_SENSOR__SHT3X_HEATER_NIGHT',
     'TEMP_SENSOR__SHT3X_HEATER_DAY',
     'TEMP_SENSOR__HTU31D_HEATER_NIGHT',
@@ -848,19 +863,64 @@ checkbox_field_names.forEach(item => {
     };
 });
 
+const sensorSlotLetters = {{ form_config.sensor_letters|list|tojson }};
+const nonI2cSensors = {{ form_config.non_i2c_sensors|tojson }};
+
+function updateSensorI2cAddressState(sensorSlot) {
+    const sensorClass = $('#TEMP_SENSOR__' + sensorSlot + '_CLASSNAME').val();
+    const i2cAddress = $('#TEMP_SENSOR__' + sensorSlot + '_I2C_ADDRESS');
+    const i2cError = $('#TEMP_SENSOR__' + sensorSlot + '_I2C_ADDRESS-error');
+    const isNonI2cSensor = nonI2cSensors.includes(sensorClass);
+
+    i2cAddress.prop('disabled', isNonI2cSensor);
+    i2cAddress.toggleClass('tw:opacity-50', isNonI2cSensor);
+
+    if (isNonI2cSensor) {
+        i2cAddress.removeClass('tw:input-error is-invalid');
+        i2cError.hide();
+    }
+}
+
 function updateWindSpeedSensorVisibility() {
     const settings = $('#windspeed-sensor-settings');
     const sensorClassname = settings.data('sensor-classname');
-    const hasWindSensor = Array.from({{ form_config.sensor_letters|tojson }}).some(sensorSlot =>
+    const hasWindSensor = sensorSlotLetters.some(sensorSlot =>
         $('#TEMP_SENSOR__' + sensorSlot + '_CLASSNAME').val() === sensorClassname
     );
     settings.toggleClass('tw:hidden', !hasWindSensor);
 }
 
-Array.from({{ form_config.sensor_letters|tojson }}).forEach(sensorSlot => {
-    $('#TEMP_SENSOR__' + sensorSlot + '_CLASSNAME').on('change', updateWindSpeedSensorVisibility);
+sensorSlotLetters.forEach(sensorSlot => {
+    $('#TEMP_SENSOR__' + sensorSlot + '_CLASSNAME').on('change', function() {
+        updateSensorI2cAddressState(sensorSlot);
+        updateWindSpeedSensorVisibility();
+    });
+    updateSensorI2cAddressState(sensorSlot);
 });
 updateWindSpeedSensorVisibility();
+
+function updateCloudinessIndexVisibility() {
+    const panel = $('#cloudiness-index-panel');
+    const sensorClassnames = panel.data('sensor-classnames');
+    const hasCloudSensor = sensorSlotLetters.some(sensorSlot =>
+        sensorClassnames.includes($('#TEMP_SENSOR__' + sensorSlot + '_CLASSNAME').val())
+    );
+    panel.toggle(hasCloudSensor);
+    if (!hasCloudSensor) {
+        $('#TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE').prop('checked', false);
+    }
+    $('#cloudiness-index-settings').toggle($('#TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE').prop('checked'));
+    const enabled = $('#TEMP_SENSOR__CLOUDINESS_INDEX_SHOW_TUNING').prop('checked');
+    $('#cloudiness-index-tuning').toggle(enabled);
+    $('#TEMP_SENSOR__CLOUDINESS_INDEX_SHOW_TUNING').attr('aria-expanded', enabled ? 'true' : 'false');
+    $('#cloudiness-index-ground-sensor').toggle($('#TEMP_SENSOR__CLOUDINESS_INDEX_USE_GROUND_SENSOR').prop('checked'));
+}
+
+$('#TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE, #TEMP_SENSOR__CLOUDINESS_INDEX_SHOW_TUNING, #TEMP_SENSOR__CLOUDINESS_INDEX_USE_GROUND_SENSOR').on('change', updateCloudinessIndexVisibility);
+sensorSlotLetters.forEach(sensorSlot => {
+    $('#TEMP_SENSOR__' + sensorSlot + '_CLASSNAME').on('change', updateCloudinessIndexVisibility);
+});
+updateCloudinessIndexVisibility();
 
 // Validation can fail for controls hidden by the current selections; reveal them
 // before focusing the first error so the user can see and correct the offending value.
@@ -871,28 +931,6 @@ function revealErroredFields(errors) {
         fields[key].input.parents('.tw\\:hidden').removeClass('tw:hidden');
     });
 }
-
-function updateSensorI2cAddressState(sensorSlot) {
-    const nonI2cSensors = {{ form_config.non_i2c_sensors|tojson }};
-    const sensorClass = $('#TEMP_SENSOR__' + sensorSlot + '_CLASSNAME').val();
-    const i2cAddress = $('#TEMP_SENSOR__' + sensorSlot + '_I2C_ADDRESS');
-    const isNonI2cSensor = nonI2cSensors.includes(sensorClass);
-
-    i2cAddress.prop('disabled', isNonI2cSensor);
-    i2cAddress.toggleClass('tw:opacity-50', isNonI2cSensor);
-
-    if (isNonI2cSensor) {
-        i2cAddress.removeClass('tw:input-error is-invalid');
-        $('#TEMP_SENSOR__' + sensorSlot + '_I2C_ADDRESS-error').hide();
-    }
-}
-
-Array.from({{ form_config.sensor_letters|tojson }}).forEach(sensorSlot => {
-    $('#TEMP_SENSOR__' + sensorSlot + '_CLASSNAME').on('change', function() {
-        updateSensorI2cAddressState(sensorSlot);
-    });
-    updateSensorI2cAddressState(sensorSlot);
-});
 
 $('#form_config').on('submit', function() {
     const defaultSaveBtnClass = "tw:btn tw:btn-primary tw:btn-md tw:gap-2 tw:font-bold tw:uppercase tw:tracking-wider tw:flex-shrink-0 shadow-sm";
@@ -1482,6 +1520,26 @@ var group_checkbox_fields_image_circle_mask = [
 
 group_on_change('IMAGE_CIRCLE_MASK__ENABLE', group_fields_image_circle_mask, group_checkbox_fields_image_circle_mask);
 
+
+function updateMoonCompositeControls() {
+    const gainText = $('#CCD_CONFIG__MOONMODE__GAIN').val().trim();
+    const gain = Number(gainText);
+    const available = $('#CAMERA_INTERFACE').val() === 'indi'
+        && gainText !== '' && Number.isFinite(gain) && gain >= 0;
+    const toggle = $('#MOON_COMPOSITE__ENABLE');
+    if (!available) {
+        toggle.prop('checked', false);
+    }
+    toggle.prop('disabled', !available);
+    $('#moon-composite-offer').toggle(available);
+    const enabled = available && toggle.prop('checked');
+    $('#moon-composite-settings').toggle(enabled);
+    $('#moon-composite-settings input').prop('disabled', !enabled);
+}
+
+$('#CCD_CONFIG__MOONMODE__GAIN').on('input change', updateMoonCompositeControls);
+$('#CAMERA_INTERFACE, #MOON_COMPOSITE__ENABLE').on('change', updateMoonCompositeControls);
+$(document).ready(updateMoonCompositeControls);
 
 function updateCameraSqmVisibility() {
     var hidden = !$('#CAMERA_SQM__ENABLE').prop('checked');

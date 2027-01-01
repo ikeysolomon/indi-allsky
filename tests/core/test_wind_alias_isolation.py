@@ -44,13 +44,17 @@ def test_multiple_anemometers_keep_slots_separate_and_disable_global_alias(error
     first = SimpleNamespace(name='Wind A', slot=20, METADATA=metadata, update=first_update)
     second = SimpleNamespace(name='Wind B', slot=30, METADATA=metadata,
                              update=lambda: {'wind_speed': 5.0, 'data': (5.0,)})
-    worker = SimpleNamespace(sensors=[first, second], sensors_user_av=Array('f', [0.0] * 120))
+    worker = SimpleNamespace(sensors=[first, second], sensors_user_av=Array('f', [0.0] * 120),
+                             sensors_user_read_time_av=Array('d', [0.0] * 120))
 
     SensorWorker.update_sensors(worker)
 
     if error_type is None:
         assert worker.sensors_user_av[20] == pytest.approx(2.0)
+        assert worker.sensors_user_read_time_av[20] > 0
     else:
         assert math.isnan(worker.sensors_user_av[20])
+        assert worker.sensors_user_read_time_av[20] == 0
     assert worker.sensors_user_av[30] == pytest.approx(5.0)
+    assert worker.sensors_user_read_time_av[30] > 0
     assert math.isnan(worker.sensors_user_av[constants.SENSOR_USER_WIND_SPEED])

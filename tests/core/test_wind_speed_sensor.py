@@ -277,7 +277,7 @@ def test_wind_speed_flows_from_sensor_worker_to_image_label(gpio_backend, monkey
         sqm_value=0.0, stars=[], lines=[], owner='', location='', kpindex=0.0, ovation_max=0,
         aurora_mag_bt=0.0, aurora_mag_gsm_bz=0.0, aurora_plasma_density=0.0,
         aurora_plasma_speed=0.0, aurora_plasma_temp=0, aurora_n_hemi_gw=0, aurora_s_hemi_gw=0,
-        smoke_rating=constants.SMOKE_RATING_NODATA,
+        smoke_rating=constants.SMOKE_RATING_NODATA, cloudiness_index=None,
     )
     assert processor.get_image_label(i_ref, [], {}) == 'Wind 12.0 km/h\nSlot 12.0'
 

@@ -52,7 +52,7 @@ def make_sensor_form():
                   for name in (part.id for part in ast.walk(node) if isinstance(part, ast.Name))
                   if name.endswith('_validator')}
     definitions = [node for node in source.body if isinstance(node, ast.FunctionDef)
-                   and node.name in validators | {'I2C_ADDRESS_validator'}]
+                   and (node.name in validators or node.name == 'I2C_ADDRESS_validator')]
     choices = {'TEMP_SENSOR__CLASSNAME_choices', 'SENSOR_USER_VAR_SLOT_choices', 'SENSOR_SLOT_choices'}
     attrs = [copy.deepcopy(node) for node in cls.body if (
         isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id in choices for target in node.targets)
@@ -66,8 +66,7 @@ def make_sensor_form():
     validate.name = 'validate_sensors'
     validate.body = ast.parse('result = Form.validate(self)').body + validate.body[start:stop] + ast.parse('return result').body
     cls.bases = [ast.Name(id='Form', ctx=ast.Load())]
-    non_i2c_sensors = method('indi_allsky/flask/forms.py', 'non_i2c_sensors', 'IndiAllskyConfigForm')
-    cls.body = attrs + [non_i2c_sensors, validate]
+    cls.body = attrs + [method('indi_allsky/flask/forms.py', 'non_i2c_sensors', 'IndiAllskyConfigForm'), validate]
     namespace = {'__package__': 'indi_allsky.flask', 'Form': Form, 'SelectField': SelectField,
                  'StringField': StringField, 'DataRequired': DataRequired, 'ValidationError': ValidationError,
                  'constants': constants, 're': re, 'itertools': itertools, 'SENSOR_LETTERS': sensor_slots.SENSOR_LETTERS,
@@ -270,7 +269,8 @@ def test_worker_initializes_reads_and_falls_back_for_new_devices(monkeypatch):
     worker = SimpleNamespace(config={'TEMP_SENSOR': {'G_CLASSNAME': 'kernel_temp_sensor_ds18x20_w1',
         'G_LABEL': 'G probe', 'G_PIN_1': 'D12', 'G_I2C_ADDRESS': '0x60', 'G_USER_VAR_SLOT': 'sensor_user_35',
         'Z_CLASSNAME': 'kernel_temp_sensor_ds18x20_w1', 'Z_USER_VAR_SLOT': 'sensor_user_59'}},
-        night_av=[], astro_av=[], sensors_user_av=Array('d', [0] * 150))
+        night_av=[], astro_av=[], sensors_user_av=Array('d', [0] * 150),
+        sensors_user_read_time_av=Array('d', [0] * 150))
     SensorWorker.init_sensors(worker)
     assert len(worker.sensors) == 8
     assert [sensor.slot for sensor in worker.sensors] == [10, 20, 30, 40, 50, 55, 35, 59]
@@ -278,6 +278,8 @@ def test_worker_initializes_reads_and_falls_back_for_new_devices(monkeypatch):
     assert worker.sensors[6].kwargs['i2c_address'] == '0x60'
     SensorWorker.update_sensors(worker)
     assert worker.sensors_user_av[35] == worker.sensors_user_av[59] == 12.5
+    assert worker.sensors_user_read_time_av[35] > 0
+    assert worker.sensors_user_read_time_av[59] > 0
     worker.config = {'TEMP_SENSOR': {
         letter + '_' + field: value
         for index, letter in enumerate(sensor_slots.SENSOR_LETTERS)
@@ -749,19 +751,11 @@ def test_editor_add_remove_and_readd_reset_submitted_values(sensor_form):
             browser.close()
 
 
-def test_removing_sensor_releases_chart_sources(sensor_form):
+def test_removing_sensor_warns_to_review_chart_sources(sensor_form):
     playwright = pytest.importorskip('playwright.sync_api')
-    options = ('<option value="kpindex">K-Index</option>'
-               '<option value="sensor_user_0">(0) User Slot - Camera Temp</option>'
-               '<option value="sensor_user_12">(12) Generator - Roof - Humidity</option>'
-               '<option value="sensor_user_17">(17) DS18x20 - Shed - Temp</option>')
-    charts = ''.join(
-        f'<select id="CHARTS__CUSTOM_SLOT_{chart}">{options}</select>'
-        f'<div id="CHARTS__CUSTOM_SLOT_{chart}-error" style="display: none;"></div>'
-        for chart in (1, 2, 3))
     html = render_sensor_editor(sensor_form, {'A_CLASSNAME': 'sensor_data_generator', 'A_LABEL': 'Roof',
                                               'B_CLASSNAME': 'kernel_temp_sensor_ds18x20_w1',
-                                              'B_USER_VAR_SLOT': 'sensor_user_17'}, charts)
+                                              'B_USER_VAR_SLOT': 'sensor_user_17'})
     with playwright.sync_playwright() as driver:
         try:
             browser = driver.chromium.launch(channel='msedge', headless=True)
@@ -770,32 +764,11 @@ def test_removing_sensor_releases_chart_sources(sensor_form):
         try:
             page = browser.new_page()
             page.set_content(html)
-            page.locator('#CHARTS__CUSTOM_SLOT_1').select_option('sensor_user_12')
-            page.locator('#CHARTS__CUSTOM_SLOT_2').select_option('sensor_user_17')
-            page.locator('#CHARTS__CUSTOM_SLOT_3').select_option('sensor_user_12')
-
-            # A's seven readings are 10-16, so charts on slot 12 are affected and slot 17 (B) is not.
             page.locator('[data-sensor-slot="A"] [data-remove-sensor]').click()
             status = page.locator('#sensor-slot-status').text_content()
-            assert 'Chart slots 1, 3 were using its readings and now use the camera temperature' in status
-            assert page.locator('#CHARTS__CUSTOM_SLOT_1-error').is_visible()
-            assert 'Sensor A was removed; switched to (0) User Slot - Camera Temp' in \
-                page.locator('#CHARTS__CUSTOM_SLOT_1-error').text_content()
-            assert not page.locator('#CHARTS__CUSTOM_SLOT_2-error').is_visible()
-            assert page.locator('#CHARTS__CUSTOM_SLOT_1 option[value="sensor_user_12"]').text_content() == 'User Slot 12'
-            assert 'Shed' in page.locator('#CHARTS__CUSTOM_SLOT_2 option[value="sensor_user_17"]').text_content()
-            assert page.locator('#CHARTS__CUSTOM_SLOT_1').input_value() == 'sensor_user_0'
-            assert page.locator('#CHARTS__CUSTOM_SLOT_3').input_value() == 'sensor_user_0'
-            assert page.locator('#CHARTS__CUSTOM_SLOT_2').input_value() == 'sensor_user_17'
-
-            page.locator('#CHARTS__CUSTOM_SLOT_1').select_option('kpindex')
-            assert not page.locator('#CHARTS__CUSTOM_SLOT_1-error').is_visible()
-
-            page.locator('[data-sensor-slot="B"] [data-remove-sensor]').click()
-            assert 'Chart slot 2 was using its readings and now uses the camera temperature' in \
-                page.locator('#sensor-slot-status').text_content()
-            assert page.locator('#CHARTS__CUSTOM_SLOT_2').input_value() == 'sensor_user_0'
-            assert page.locator('#CHARTS__CUSTOM_SLOT_1').input_value() == 'kpindex'
+            assert 'Chart settings are unchanged' in status
+            assert 'review any sources using this sensor on the Charts page' in status
+            assert page.locator('[data-sensor-slot="B"]').is_visible()
         finally:
             browser.close()
 

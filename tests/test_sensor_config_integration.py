@@ -62,7 +62,7 @@ def config_endpoint(monkeypatch, tmp_path):
         logger=logging.getLogger('sensor-tests'), __config_level__=__config_level__,
     )
     config = tree('indi_allsky/config.py')
-    config_namespace = dict(namespace, __package__='indi_allsky')
+    config_namespace = dict(namespace, __package__='indi_allsky', __name__='indi_allsky.config')
     execute([node for node in config.body if isinstance(node, ast.ClassDef)
              and node.name in ('IndiAllSkyConfigBase', 'IndiAllSkyConfig')],
             config_namespace)
@@ -79,6 +79,9 @@ def config_endpoint(monkeypatch, tmp_path):
         socket=socket, ipaddress=ipaddress, json=json,
         _visible_asi676mc_cameras=lambda: [],
     )
+    execute([node for node in tree('indi_allsky/flask/views.py').body
+             if isinstance(node, ast.ImportFrom) and node.level == 2 and node.module == 'charts'],
+            namespace)
     execute([owner('indi_allsky/flask/views.py', name)
              for name in ('ConfigView', 'AjaxConfigView')], namespace)
     monkeypatch.setattr(psutil, 'sensors_temperatures', lambda: {}, raising=False)
@@ -164,6 +167,42 @@ def test_all_letters_survive_production_save_reload_and_remove(config_endpoint, 
     assert Config().config['TEMP_SENSOR']['G_CLASSNAME'] == ''
     assert Config().config['CHARTS'] == charts
     assert client.get('/config').get_json()['TEMP_SENSOR__G_CLASSNAME'] == ''
+
+
+@pytest.mark.parametrize('letter', ['G', 'Z'])
+@pytest.mark.parametrize('classname', [
+    'blinka_wind_speed_sensor_wh_sp_ws01', 'blinka_rain_sensor_fc37', 'blinka_rain_sensor_wh_sp_rg',
+])
+def test_non_i2c_driver_in_new_slot_survives_save_reload(config_endpoint, monkeypatch, letter, classname):
+    monkeypatch.setitem(sys.modules, 'board', SimpleNamespace(D24=24))
+    client, Config, _, _ = config_endpoint
+    payload = client.get('/config').get_json()
+    payload.update({
+        'TEMP_SENSOR__' + letter + '_CLASSNAME': classname,
+        'TEMP_SENSOR__' + letter + '_PIN_1': 'D24',
+        'TEMP_SENSOR__' + letter + '_I2C_ADDRESS': '',
+    })
+    response = client.post('/config', json=payload)
+    assert response.status_code == 200, response.get_json()
+    assert Config().config['TEMP_SENSOR'][letter + '_CLASSNAME'] == classname
+    assert client.get('/config').get_json()['TEMP_SENSOR__' + letter + '_I2C_ADDRESS'] == ''
+
+
+@pytest.mark.parametrize('letter', ['G', 'Z'])
+def test_new_mlx_slot_is_available_in_cloudiness_form(config_endpoint, monkeypatch, letter):
+    monkeypatch.setitem(sys.modules, 'board', SimpleNamespace(D24=24))
+    client, Config, _, context = config_endpoint
+    payload = client.get('/config').get_json()
+    payload['TEMP_SENSOR__' + letter + '_CLASSNAME'] = 'blinka_temp_sensor_mlx90614_i2c'
+    payload['TEMP_SENSOR__' + letter + '_PIN_1'] = 'D24'
+    response = client.post('/config', json=payload)
+    assert response.status_code == 200, response.get_json()
+    with client.application.test_request_context('/config'):
+        form = context()['form_config']
+    assert Config().config['TEMP_SENSOR'][letter + '_CLASSNAME'] == 'blinka_temp_sensor_mlx90614_i2c'
+    slot = sensor_slots.SENSOR_DEFAULTS[letter]['USER_VAR_SLOT']
+    assert slot in dict(form.TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR.choices['MLX Cloudiness Sensors'])
+    assert slot in dict(form.TEMP_SENSOR__CLOUDINESS_INDEX_GROUND_SENSOR.choices['Temperature Sensors'])
 
 
 def test_omitted_configured_sensor_is_still_validated(config_endpoint):
@@ -372,18 +411,26 @@ def test_bad_labels_in_saved_driver_configuration_leave_editor_accessible(config
 
 
 def test_removed_sensor_does_not_leak_labels_into_next_form(config_endpoint):
-    client, _, _, context = config_endpoint
+    client, Config, _, context = config_endpoint
+    config = Config()
+    config.config['CHARTS']['CUSTOM'] = [
+        {'id': 'roof', 'source': 'sensor_user_59', 'label': 'Roof', 'min': None},
+    ]
+    config.save('system', 'chart configuration')
+    chart_settings = copy.deepcopy(Config().config['CHARTS'])
     payload = client.get('/config').get_json()
     payload.update(TEMP_SENSOR__Z_CLASSNAME='kernel_temp_sensor_ds18x20_w1',
                    TEMP_SENSOR__Z_LABEL='Roof probe', TEMP_SENSOR__Z_USER_VAR_SLOT='sensor_user_59')
     response = client.post('/config', json=payload)
     assert response.status_code == 200, response.get_json()
+    assert Config().config['CHARTS'] == chart_settings
     with flask.current_app.test_request_context():
         configured_form = context()['form_config']
         assert 'Roof probe' in configured_form.SENSOR_SLOT_choices['User Sensors'][59][1]
     payload['TEMP_SENSOR__Z_CLASSNAME'] = ''
     response = client.post('/config', json=payload)
     assert response.status_code == 200, response.get_json()
+    assert Config().config['CHARTS'] == chart_settings
     with flask.current_app.test_request_context():
         removed_form = context()['form_config']
         assert 'Roof probe' not in removed_form.SENSOR_SLOT_choices['User Sensors'][59][1]

@@ -34,7 +34,9 @@ from fractions import Fraction
 
 from . import constants
 from . import asi676mc
+from . import sensors_mapping
 from .charts import render_capture_charts
+from .cloudiness import CloudinessTracker
 
 from .capture_state import CameraCapabilities
 
@@ -92,12 +94,14 @@ class ImageWorker(Process):
         sensors_user_av,
         night_av,
         astro_av,
+        sensors_user_read_time_av=None,
     ):
         super(ImageWorker, self).__init__()
 
         self.name = 'Image-{0:d}'.format(idx)
 
         self.config = config
+        sensors_mapping.resolve_cloudiness_sensor_indices(self.config)
 
         self.error_q = error_q
         self.image_q = image_q
@@ -110,6 +114,8 @@ class ImageWorker(Process):
 
         self.sensors_temp_av = sensors_temp_av  # 0 ccd_temp
         self.sensors_user_av = sensors_user_av
+        self.sensors_user_read_time_av = sensors_user_read_time_av
+        self.cloudiness_tracker = CloudinessTracker(self.config, self.sensors_user_av, self.sensors_user_read_time_av)
         self.night_av = night_av
         self.astro_av = astro_av
 
@@ -286,6 +292,15 @@ class ImageWorker(Process):
         avoid task-queue database traffic. Missing and empty files are not
         processed. SQM-only exposures take a separate, shorter path.
         """
+        try:
+            return self._processImage(i_dict)
+        finally:
+            moon_frame = i_dict.get('moon_composite')
+            if moon_frame:
+                Path(moon_frame['filename']).unlink(missing_ok=True)
+
+
+    def _processImage(self, i_dict):
         import piexif
 
         ### Not using DB task queue for image processing to reduce database I/O
@@ -425,6 +440,7 @@ class ImageWorker(Process):
             #task.setFailed('Bad Image: {0:s}'.format(str(filename_p)))
             return
 
+        i_ref.cloudiness_index = self.cloudiness_tracker.calculate(camera.id)
 
         # Purple-frame handling deliberately precedes both pre-dark and
         # post-dark standard FITS saving. In active repair mode those outputs
@@ -603,16 +619,16 @@ class ImageWorker(Process):
 
         self.image_processor.denoise()
 
-        self.image_processor.stretch()
+        self.image_processor.stretch(moon_composite=bool(i_dict.get('moon_composite')))
 
 
         if self.config.get('CONTRAST_ENHANCE_16BIT'):
             if not self.night_av[constants.NIGHT_NIGHT] and self.config['DAYTIME_CONTRAST_ENHANCE']:
                 # Contrast enhancement during the day
-                self.image_processor.contrast_clahe_16bit()
+                self.image_processor.contrast_clahe_16bit(moon_composite=bool(i_dict.get('moon_composite')))
             elif self.night_av[constants.NIGHT_NIGHT] and self.config['NIGHT_CONTRAST_ENHANCE']:
                 # Contrast enhancement during night
-                self.image_processor.contrast_clahe_16bit()
+                self.image_processor.contrast_clahe_16bit(moon_composite=bool(i_dict.get('moon_composite')))
 
 
         self.image_processor.convert_16bit_to_8bit()
@@ -679,6 +695,13 @@ class ImageWorker(Process):
         if self.config.get('DETECT_DRAW'):
             self.image_processor.drawDetections()
 
+
+        moon_guide = None if exclude_from_exposure else self.moon_sky_guide()
+        if i_dict.get('moon_composite'):
+            if moon_guide is not None and moon_guide.is_aligned(i_ref):
+                self.image_processor.composite_moon(i_dict['moon_composite'], i_ref, guide=moon_guide)
+            else:
+                logger.warning('Moon composite skipped: awaiting a usable VirtualSky alignment')
 
         # rotation
         self.image_processor.rotate_90()
@@ -829,6 +852,9 @@ class ImageWorker(Process):
 
         latest_file, new_filename = self.write_img(self.image_processor.image, i_ref, camera, jpeg_exif=jpeg_exif)
 
+        if moon_guide is not None:
+            self.align_moon_sky(moon_guide, i_ref, camera)
+
         if new_filename:
             self.start_image_save_post_hook(new_filename, exposure, gain, binning)
 
@@ -877,6 +903,9 @@ class ImageWorker(Process):
                 'aurora_s_hemi_gw'  : i_ref.aurora_s_hemi_gw,
                 'camera_sqm_raw_mag' : self.image_processor.camera_sqm_raw_mag,
             }
+
+            if isinstance(i_ref.cloudiness_index, (int, float)):
+                image_add_data['cloudiness_index'] = i_ref.cloudiness_index
 
             asi676mc_repair_result = i_ref.asi676mc_repair_result
             if (
@@ -1161,6 +1190,13 @@ class ImageWorker(Process):
                     mqtt_data[sensor_topic] = None
                 else:
                     mqtt_data[sensor_topic] = round(val, 3)
+
+
+            if self.config.get('TEMP_SENSOR', {}).get('CLOUDINESS_INDEX_ENABLE', False):
+                mqtt_data['cloudiness_index'] = (
+                    round(i_ref.cloudiness_index, 1)
+                    if isinstance(i_ref.cloudiness_index, (int, float)) else ''
+                )
 
 
             if new_filename:
@@ -2167,6 +2203,71 @@ class ImageWorker(Process):
         self._miscUpload.upload_raw_image(raw_entry)
 
 
+    def moon_sky_guide(self):
+        if (
+            not self.config.get('MOON_COMPOSITE', {}).get('ENABLE')
+            or not self.night_av[constants.NIGHT_NIGHT]
+            or self.config.get('FOCUS_MODE')
+        ):
+            return None
+        if not hasattr(self, '_moon_sky_guide'):
+            from .moon_sky import MoonSkyGuide
+            self._moon_sky_guide = MoonSkyGuide(self.config)
+        return self._moon_sky_guide
+
+
+    def align_moon_sky(self, guide, i_ref, camera):
+        try:
+            guide.align_first_image(
+                self.image_processor.image, i_ref,
+                self.position_av[constants.POSITION_LATITUDE],
+                self.position_av[constants.POSITION_LONGITUDE],
+                lambda values, record: self.save_moon_sky_alignment(values, record, camera),
+            )
+        except (OSError, ValueError, cv2.error):
+            logger.exception('Automatic VirtualSky Moon alignment failed; keeping the normal sky image')
+
+
+    def save_moon_sky_alignment(self, values, record, camera):
+        from .config import IndiAllSkyConfig
+        from .exceptions import ConfigSaveException
+        from .moon_sky import alignment_values
+        from .lens_solver import applySolvedValuesToConfig
+        from sqlalchemy.exc import SQLAlchemyError
+
+        try:
+            latest = IndiAllSkyConfig()
+            if (
+                alignment_values(latest.config) != alignment_values(self.config)
+                or latest.config.get('VIRTUALSKY', {}).get('ALIGNMENT', {})
+                != self.config.get('VIRTUALSKY', {}).get('ALIGNMENT', {})
+            ):
+                logger.warning('VirtualSky alignment changed during the solve; preserving the newer configuration')
+                self.config['VIRTUALSKY'] = dict(latest.config.get('VIRTUALSKY', {}))
+                self.config['LENS_AZIMUTH'] = latest.config['LENS_AZIMUTH']
+                self.config['LENS_ALTITUDE'] = latest.config['LENS_ALTITUDE']
+                return False
+            latest.config['VIRTUALSKY'] = dict(latest.config.get('VIRTUALSKY', {}))
+            applySolvedValuesToConfig(latest.config, values)
+            latest.config['VIRTUALSKY']['ALIGNMENT'] = record
+            camera.az = latest.config['LENS_AZIMUTH']
+            camera.alt = latest.config['LENS_ALTITUDE']
+            data = dict(camera.data or {})
+            for key in (
+                'POINTING_AZIMUTH', 'RADIAL_DISTORTION', 'PRECESSION', 'CALIBRATION',
+                'CALIBRATION_ENABLED', 'IMAGE_CIRCLE_DIAMETER', 'LATITUDE_OFFSET',
+                'LONGITUDE_OFFSET', 'OFFSET_X', 'OFFSET_Y',
+            ):
+                data['vs_' + key.lower()] = latest.config['VIRTUALSKY'].get(key)
+            camera.data = data
+            latest.save('system', 'Automatic first-image VirtualSky alignment for Moon recovery')
+        except (ConfigSaveException, SQLAlchemyError):
+            db.session.rollback()
+            logger.exception('Unable to persist automatic VirtualSky Moon alignment')
+            return False
+        return True
+
+
     def write_mask_base_img(self, data):
         logger.info('Generating new mask base')
         f_tmpfile = tempfile.NamedTemporaryFile(mode='w+b', delete=False, suffix='.png')
@@ -2426,6 +2527,7 @@ class ImageWorker(Process):
             'current_adu'         : adu,
             'adu_average'         : adu_average,
             'sqm'                 : i_ref.sqm_value,
+            'cloudiness_index'    : (i_ref.cloudiness_index if isinstance(i_ref.cloudiness_index, (int, float)) else None),
             'stars'               : len(i_ref.stars),
             'detections'          : len(i_ref.lines),
             'time'                : i_ref.exp_date.strftime('%s'),

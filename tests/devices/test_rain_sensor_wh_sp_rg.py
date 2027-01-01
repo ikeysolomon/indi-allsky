@@ -317,15 +317,17 @@ def test_worker_populates_both_slots_and_aliases_without_changing_fc37(gauge_fac
     gauge.input_device.when_pressed()
     worker = SensorWorker.__new__(SensorWorker)
     worker.sensors = [
-        SimpleNamespace(slot=30, update=lambda: {'rain': 1, 'data': (1,)}),
+        SimpleNamespace(slot=30, METADATA={'count': 1}, update=lambda: {'rain': 1, 'data': (1,)}),
         gauge,
     ]
     worker.sensors_user_av = Array('f', [0.0] * 110)
+    worker.sensors_user_read_time_av = Array('d', [0.0] * 110)
     worker.update_sensors()
     assert list(worker.sensors_user_av[20:22]) == pytest.approx([0.3, 0.3])
     assert worker.sensors_user_av[constants.SENSOR_USER_RAIN] == 1
     assert worker.sensors_user_av[constants.SENSOR_USER_RAIN_RATE] == pytest.approx(0.3)
     assert worker.sensors_user_av[constants.SENSOR_USER_RAIN_24H] == pytest.approx(0.3)
+    assert all(worker.sensors_user_read_time_av[index] > 0 for index in (20, 21, 30))
 
 
 @pytest.mark.parametrize('letter', ['G', 'Z'])
@@ -358,6 +360,7 @@ def test_worker_logs_history_errors_instead_of_publishing_zero(gauge_factory, ca
     worker = SensorWorker.__new__(SensorWorker)
     worker.sensors = [gauge]
     worker.sensors_user_av = Array('f', [0.0] * 110)
+    worker.sensors_user_read_time_av = Array('d', [0.0] * 110)
     gauge.input_device.when_pressed()
     worker.update_sensors()
     assert math.isfinite(worker.sensors_user_av[constants.SENSOR_USER_RAIN_RATE])
@@ -393,7 +396,8 @@ def test_rain_aliases_pass_template_validation(name):
     validator = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == name)
     namespace = {'ValidationError': ValidationError, 'datetime': datetime, 'timezone': timezone, 're': re}
     exec(compile(ast.Module(body=[validator], type_ignores=[]), str(source), 'exec'), namespace)
-    namespace[name](None, SimpleNamespace(data='Rain {rain_rate:0.1f} mm/hr / {rain_24h:0.1f} mm'))
+    namespace[name](None, SimpleNamespace(
+        data='Cloud {cloudiness_index:s} / Rain {rain_rate:0.1f} mm/hr / {rain_24h:0.1f} mm'))
 
 
 @pytest.mark.parametrize('metadata,expected', [
@@ -414,10 +418,9 @@ def test_rain_aliases_render_in_web_status(metadata, expected):
     assert namespace['get_status_text'](view, namespace['get_image_data'](view)) == f'<div>{expected}</div>'
 
 
-@pytest.mark.parametrize('letter', list('ABCDEFGHIJKLMNOPQRSTUVWXYZ'))
+@pytest.mark.parametrize('letter', sensor_slots.SENSOR_LETTERS)
 @pytest.mark.parametrize('classname', [
-    'blinka_rain_sensor_fc37', 'blinka_rain_sensor_wh_sp_rg',
-    'blinka_wind_speed_sensor_wh_sp_ws01',
+    'blinka_rain_sensor_fc37', 'blinka_rain_sensor_wh_sp_rg', 'blinka_wind_speed_sensor_wh_sp_ws01',
 ])
 @pytest.mark.parametrize('address', ['', 'not-an-i2c-address'])
 def test_gpio_sensors_skip_i2c_validation(sensor_form, letter, classname, address):
@@ -429,7 +432,7 @@ def test_gpio_sensors_skip_i2c_validation(sensor_form, letter, classname, addres
     assert field.validate(form), field.errors
 
 
-@pytest.mark.parametrize('letter', list('ABCDEFGHIJKLMNOPQRSTUVWXYZ'))
+@pytest.mark.parametrize('letter', sensor_slots.SENSOR_LETTERS)
 @pytest.mark.parametrize('address, valid', [('', False), (' ', False), ('invalid', False), ('0x80', False), ('-1', False), ('0x40', True)])
 def test_other_sensors_keep_required_i2c_validation(sensor_form, letter, address, valid):
     form = sensor_form(data={

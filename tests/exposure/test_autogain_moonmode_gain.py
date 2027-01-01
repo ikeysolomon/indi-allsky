@@ -26,6 +26,8 @@ def _exposure(cls, night, moonmode):
     exp.night_av[constants.NIGHT_NIGHT] = night
     exp.night_av[constants.NIGHT_MOONMODE] = moonmode
     exp._expUtils = SimpleNamespace(
+        GAIN_MIN_DAY=10.0,
+        GAIN_MAX_DAY=20.0,
         GAIN_MIN_NIGHT=100.0,
         GAIN_MAX_NIGHT=300.0,
         GAIN_MIN_MOONMODE=50.0,
@@ -42,9 +44,10 @@ def test_moonmode_night_uses_moonmode_gain_limits(cls):
 
 @pytest.mark.parametrize('cls', EXPOSURE_PRIORITY_CLASSES)
 @pytest.mark.parametrize('night, moonmode', [(True, False), (False, False), (False, True)])
-def test_other_modes_keep_night_gain_limits(cls, night, moonmode):
+def test_non_moonmode_uses_day_or_night_gain_limits(cls, night, moonmode):
     exp = _exposure(cls, night=night, moonmode=moonmode)
-    assert (exp.gain_min, exp.gain_max) == (100.0, 300.0)
+    expected_limits = (100.0, 300.0) if night else (10.0, 20.0)
+    assert (exp.gain_min, exp.gain_max) == expected_limits
 
 
 def test_moonmode_transition_updates_gain_limits():

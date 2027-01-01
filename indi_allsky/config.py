@@ -96,6 +96,11 @@ class IndiAllSkyConfigBase(object):
             "MAGNITUDE_OFFSET"  : 25.0,
         },
         "FOCUS_MODE"           : False,
+        "MOON_COMPOSITE" : {
+            "ENABLE"    : False,
+            "EXPOSURE"  : 0.001,
+            "SEARCH_MARGIN" : 0.2,
+        },
         "FOCUS_DELAY"          : 4.0,
         "CFA_PATTERN"      : "",  # None, GRBG, RGGB, BGGR, GBRG
         "USE_NIGHT_COLOR"  : True,
@@ -681,6 +686,7 @@ class IndiAllSkyConfigBase(object):
             "BUBBLE_COUNT"           : 1000,
         },
         "VIRTUALSKY" : {
+            "ALIGNMENT"              : {},
             "CALIBRATION_ENABLED"    : False,
             "CALIBRATION"            : None,
             "POINTING_AZIMUTH"       : 0.0,
@@ -850,6 +856,19 @@ class IndiAllSkyConfigBase(object):
             "AS3935_SPIKE_REJECTION" : 2,
             "LUX_MAGNITUDE_OFFSET"   : 26.0,
             "FC37_ACTIVE_LOW"        : True,
+            "CLOUDINESS_INDEX_ENABLE"       : False,
+            "CLOUDINESS_INDEX_SHOW_TUNING"  : False,
+            "CLOUDINESS_INDEX_SMOOTHING"    : False,
+            "CLOUDINESS_INDEX_SENSOR"       : "",
+            "CLOUDINESS_INDEX_USE_GROUND_SENSOR" : False,
+            "CLOUDINESS_INDEX_GROUND_SENSOR" : "",
+            "CLOUDINESS_INDEX_CLEAR_TEMP"   : 0.0,
+            "CLOUDINESS_INDEX_CLOUDY_TEMP"  : 0.0,
+            "CLOUDINESS_INDEX_CLEAR_GROUND_TEMP" : 0.0,
+            "CLOUDINESS_INDEX_CLOUDY_GROUND_TEMP" : 0.0,
+            "CLOUDINESS_INDEX_TEMP_UNIT"    : "c",
+            "CLOUDINESS_INDEX_COEFFICIENT"  : 1.0,
+            "CLOUDINESS_INDEX_OFFSET"       : 0.0,
         },
         "CHARTS" : {
             "CUSTOM"                : None,
@@ -858,7 +877,7 @@ class IndiAllSkyConfigBase(object):
             "SAVED_IMAGE_IDS"       : [],
             "AXIS_LIMITS"           : {},
             "OVERLAY_HISTORY_SECONDS" : 900,
-            "SAVED_IMAGE_HISTORY_SECONDS" : 900,
+            "SAVED_IMAGE_HISTORY_SECONDS" : None,
             "OVERLAY_TOP"           : 120,
             "OVERLAY_WIDTH"         : 260,
             "OVERLAY_OPACITY"       : 30,
@@ -1206,6 +1225,13 @@ class IndiAllSkyConfig(IndiAllSkyConfigBase):
 
 
     def _validateConfig(self):
+        moon_settings = self.config.get('MOON_COMPOSITE', {})
+        if isinstance(moon_settings, dict) and ('ROI' in moon_settings or 'THRESHOLD' in moon_settings):
+            self.config['MOON_COMPOSITE'] = {
+                key: value for key, value in moon_settings.items() if key not in ('ROI', 'THRESHOLD')
+            }
+            app.logger.info('Removed obsolete manual Moon ROI/threshold; detection is automatic')
+
         skip_keys = [
             'INDI_CONFIG_DEFAULTS',
             'INDI_CONFIG_DAY',
@@ -1844,4 +1870,3 @@ class IndiAllSkyConfigUtil(IndiAllSkyConfig):
         db.session.commit()
 
         return system_user
-

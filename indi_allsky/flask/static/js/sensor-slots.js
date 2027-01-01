@@ -22,41 +22,6 @@
         });
         card.querySelectorAll('.allsky-dyn-error').forEach(error => error.remove());
     };
-    const chartSelects = [...document.querySelectorAll('select[id^="CHARTS__CUSTOM_SLOT_"]')];
-    // Camera temperature always exists and is never an A-Z device reading slot.
-    const fallbackChartSource = 'sensor_user_0';
-    // Chart slots cannot be cleared, so drop the removed device's names and move its charts to the fallback source.
-    const releaseChartSources = card => {
-        const start = Number(sensorField(card, 'USER_VAR_SLOT').value.replace('sensor_user_', ''));
-        const count = counts[sensorField(card, 'CLASSNAME').value];
-        if (!Number.isInteger(start) || !Number.isInteger(count) || count < 1) return [];
-        const sources = new Set(Array.from({length: count}, (_, offset) => 'sensor_user_' + (start + offset)));
-        const affected = [];
-        chartSelects.forEach(select => {
-            [...select.options].filter(option => sources.has(option.value)).forEach(option => {
-                option.textContent = 'User Slot ' + option.value.replace('sensor_user_', '');
-            });
-            if (!sources.has(select.value)) return;
-            const fallback = [...select.options].find(option => option.value === fallbackChartSource) ||
-                [...select.options].find(option => !sources.has(option.value));
-            if (!fallback) return;
-            select.value = fallback.value;
-            select.dispatchEvent(new Event('change', {bubbles: true}));
-            const chart = select.id.replace('CHARTS__CUSTOM_SLOT_', '');
-            affected.push(chart);
-            const hint = document.getElementById(select.id + '-error');
-            if (hint) {
-                hint.textContent = 'Sensor ' + card.dataset.sensorSlot + ' was removed; switched to ' +
-                    fallback.textContent.trim() + '. Choose another source if needed.';
-                hint.style.display = 'block';
-                select.addEventListener('change', () => {
-                    hint.textContent = '';
-                    hint.style.display = 'none';
-                }, {once: true});
-            }
-        });
-        return affected;
-    };
     const updateAddButton = () => {
         add.disabled = cards.every(card => !card.hidden);
         add.textContent = add.disabled ? 'All 26 sensor slots added' : 'Add sensor';
@@ -96,14 +61,12 @@
         if (!remove) return;
         event.stopPropagation();
         const card = remove.closest('[data-sensor-slot]');
-        const charts = releaseChartSources(card);
+        const hadDriver = Boolean(sensorField(card, 'CLASSNAME').value);
         resetSensorCard(card);
         sensorField(card, 'CLASSNAME').dispatchEvent(new Event('change', {bubbles: true}));
         card.hidden = true;
         status.textContent = 'Sensor ' + card.dataset.sensorSlot + ' removed. Save to apply the change.' +
-            (charts.length ? ' Chart slot' + (charts.length > 1 ? 's ' : ' ') + charts.join(', ') +
-                (charts.length > 1 ? ' were' : ' was') + ' using its readings and now use' + (charts.length > 1 ? '' : 's') +
-                ' the camera temperature; review on the Admin tab.' : '');
+            (hadDriver ? ' Chart settings are unchanged; review any sources using this sensor on the Charts page.' : '');
         updateAddButton();
         add.focus();
     }

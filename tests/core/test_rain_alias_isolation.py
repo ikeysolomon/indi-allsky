@@ -59,6 +59,70 @@ def test_multiple_rain_gauges_keep_slots_separate_and_disable_global_aliases():
     assert math.isnan(worker.sensors_user_av[constants.SENSOR_USER_RAIN_24H])
 
 
+def test_ambiguous_rain_aliases_preserve_wind_and_sensor_freshness():
+    from indi_allsky import constants
+
+    rain_metadata = {'count': 2, 'alias_slots': (constants.SENSOR_USER_RAIN_RATE, constants.SENSOR_USER_RAIN_24H)}
+    sensors_list = [
+        SimpleNamespace(name='Rain A', slot=20, METADATA=rain_metadata,
+                        update=lambda: {'rain_rate': 0.3, 'rain_24h': 0.6, 'data': (0.3, 0.6)}),
+        SimpleNamespace(name='Rain B', slot=30, METADATA=rain_metadata,
+                        update=lambda: {'rain_rate': 1.2, 'rain_24h': 2.4, 'data': (1.2, 2.4)}),
+        SimpleNamespace(name='Wind', slot=40, METADATA={'count': 1},
+                        update=lambda: {'wind_speed': 5.0, 'data': (5.0,)}),
+    ]
+    worker = SimpleNamespace(sensors=sensors_list, sensors_user_av=Array('f', [1.0] * 120),
+                             sensors_user_read_time_av=Array('d', [0.0] * 120))
+
+    SensorWorker.update_sensors(worker)
+
+    assert math.isnan(worker.sensors_user_av[constants.SENSOR_USER_RAIN_RATE])
+    assert math.isnan(worker.sensors_user_av[constants.SENSOR_USER_RAIN_24H])
+    assert worker.sensors_user_av[constants.SENSOR_USER_WIND_SPEED] == pytest.approx(5.0)
+    assert all(worker.sensors_user_read_time_av[index] > 0 for index in (20, 21, 30, 31, 40))
+
+
+def test_rain_and_wind_aliases_use_main_reserved_slots():
+    from indi_allsky import constants
+
+    rain = SimpleNamespace(
+        name='Rain', slot=20,
+        METADATA={'count': 2, 'alias_slots': (constants.SENSOR_USER_RAIN_RATE, constants.SENSOR_USER_RAIN_24H)},
+        update=lambda: {'rain_rate': 0.3, 'rain_24h': 0.6, 'data': (0.3, 0.6)},
+    )
+    wind = SimpleNamespace(
+        name='Wind', slot=30, METADATA={'count': 1, 'alias_slots': (constants.SENSOR_USER_WIND_SPEED,)},
+        update=lambda: {'wind_speed': 5.0, 'data': (5.0,)},
+    )
+    worker = SimpleNamespace(sensors=[rain, wind], sensors_user_av=Array('f', [0.0] * 110))
+
+    SensorWorker.update_sensors(worker)
+
+    assert worker.sensors_user_av[101] == pytest.approx(5.0)
+    assert worker.sensors_user_av[102] == 0.0
+    assert worker.sensors_user_av[103] == pytest.approx(0.3)
+    assert worker.sensors_user_av[104] == pytest.approx(0.6)
+
+
+def test_os_error_invalidates_sensor_freshness_and_exclusive_aliases():
+    from indi_allsky import constants
+
+    def fail():
+        raise OSError('read failed')
+
+    sensor = SimpleNamespace(name='Rain', slot=20, update=fail,
+                             METADATA={'count': 2, 'alias_slots': (constants.SENSOR_USER_RAIN_RATE,
+                                                                  constants.SENSOR_USER_RAIN_24H)})
+    worker = SimpleNamespace(sensors=[sensor], sensors_user_av=Array('f', [1.0] * 120),
+                             sensors_user_read_time_av=Array('d', [1.0] * 120))
+
+    SensorWorker.update_sensors(worker)
+
+    assert all(math.isnan(worker.sensors_user_av[index]) for index in
+               (20, 21, constants.SENSOR_USER_RAIN_RATE, constants.SENSOR_USER_RAIN_24H))
+    assert list(worker.sensors_user_read_time_av[20:22]) == [0.0, 0.0]
+
+
 @pytest.mark.parametrize('failed', ['wind', 'gauge'])
 @pytest.mark.parametrize('error_type', [SensorReadException, OSError])
 def test_rain_wind_and_wet_detection_keep_independent_aliases(failed, error_type):

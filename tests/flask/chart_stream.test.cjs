@@ -52,7 +52,7 @@ test('history tooltip formats epoch timestamps as local clock time', () => {
     const timestamp = Date.UTC(2026, 9, 5, 0, 0, 5) / 1000;
     const chart = {scales: {x: {max: 900}}};
     const expected = new Date(timestamp * 1000).toLocaleTimeString([], {
-        hour: '2-digit', minute: '2-digit', second: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
     });
     assert.equal(formatChartTimestamp(timestamp, chart, false), expected);
 });

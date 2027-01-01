@@ -64,7 +64,6 @@ jobs:
           git diff --exit-code indi_allsky/flask/static/css/dist.css indi_allsky/flask/static/js/cally.js
 
       - name: Install Browser Test Runtime
-        if: matrix.python-version == '3.11'
         run: |
           npx playwright install --with-deps chromium
 

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from indi_allsky import exposure as modes
+from indi_allsky import constants, exposure as modes
 from indi_allsky.capture_state import CameraCapabilities, build_effective_capture_state
 from test_dark_library import _config
 
@@ -79,13 +79,16 @@ def test_close_fractional_ladder_steps_prefer_the_exact_current_gain():
         assert obj._expUtils.GAIN_NEXT > gain
 
 
-@pytest.mark.parametrize('info,requested,expected', [
-    ({'min': 0, 'max': 600, 'quantum': 1}, 85.912, 86),
-    ({'min': 0, 'max': 600}, 85.912, 85.912),
-    ({'min': 100, 'max': 800, 'values': [100, 200, 400, 800]}, 385.9, 400),
-    ({'min': -1, 'max': -1}, -1, -1),
+@pytest.mark.parametrize('info,requested,expected,moonmode,profile_max,startup_gain', [
+    ({'min': 0, 'max': 600, 'quantum': 1}, 85.912, 86, False, 600, 86),
+    ({'min': 0, 'max': 600}, 85.912, 85.912, False, 600, 85.912),
+    ({'min': 100, 'max': 800, 'values': [100, 200, 400, 800]}, 385.9, 400, False, 800, 400),
+    ({'min': -1, 'max': -1}, -1, -1, False, -1, -1),
+    ({'min': 0, 'max': 600, 'quantum': 1}, 85.912, 86, True, 80, 80),
 ])
-def test_dark_camera_command_and_startup_current_pending_use_planned_gain(info, requested, expected):
+def test_dark_camera_command_and_startup_current_pending_use_planned_gain(
+    info, requested, expected, moonmode, profile_max, startup_gain,
+):
     source = (ROOT / 'darks.py').read_text(encoding='utf-8')
     cls = next(n for n in ast.parse(source).body if isinstance(n, ast.ClassDef) and n.name == 'IndiAllSkyDarks')
     method = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == 'shoot')
@@ -100,13 +103,22 @@ def test_dark_camera_command_and_startup_current_pending_use_planned_gain(info, 
     initialize = next(n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.FunctionDef) and n.name == '_initialize')
     assignments = [n for n in initialize.body if isinstance(n, ast.Assign)
                    and (ast.unparse(n).startswith('ccd_gain_default = gain_normalizer(')
-                        or ast.unparse(n.targets[0]) in ('self._expUtils.GAIN_CURRENT', 'self._expUtils.GAIN_NEXT'))]
-    assert len(assignments) == 3
-    worker._expUtils = SimpleNamespace()
+                        or ast.unparse(n).startswith('ccd_gain_default = self._setInitialGain('))]
+    assert len(assignments) == 2
+    initial_gain = next(n for n in ast.walk(ast.parse(source))
+                        if isinstance(n, ast.FunctionDef) and n.name == '_setInitialGain')
+    namespace['constants'] = constants
+    exec(compile(ast.Module(body=[initial_gain], type_ignores=[]), 'capture-initial-gain', 'exec'), namespace)
+    worker.night_av = [1, int(moonmode)]
+    worker._expUtils = SimpleNamespace(
+        GAIN_MIN_NIGHT=info['min'], GAIN_MAX_NIGHT=profile_max,
+        GAIN_MIN_MOONMODE=info['min'], GAIN_MAX_MOONMODE=profile_max,
+    )
+    worker._setInitialGain = lambda gain: namespace['_setInitialGain'](worker, gain)
     namespace.update(self=worker, ccd_gain_default=requested,
                      gain_normalizer=CameraCapabilities.from_ccd_info(worker.ccd_info).snap_gain)
     exec(compile(ast.Module(body=assignments, type_ignores=[]), 'capture-startup', 'exec'), namespace)
-    assert worker._expUtils.GAIN_CURRENT == worker._expUtils.GAIN_NEXT == expected
+    assert worker._expUtils.GAIN_CURRENT == worker._expUtils.GAIN_NEXT == startup_gain
 
 
 @pytest.mark.parametrize('gain,expected', [(16.1, 16.1), (4.03, 4.03), (64.9, 64.9), (2.0004, 2.001), (0, 0)])

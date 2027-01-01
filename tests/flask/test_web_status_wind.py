@@ -27,6 +27,21 @@ def test_web_status_wind_speed_template(metadata, expected):
     assert view.get_status_text(view.get_image_data()) == f'<div>Wind: {expected}</div>'
 
 
+def test_web_status_keeps_wind_rain_and_cloudiness_separate():
+    template = 'Wind {wind_speed:.1f} Rain {rain_rate:.1f}/{rain_24h:.1f} Cloud {cloudiness_index:s}'
+    WEB_STATUS_TEMPLATE_validator(None, SimpleNamespace(data=template))
+    view = BaseView.__new__(BaseView)
+    view.indi_allsky_config = {'WEB_STATUS_TEMPLATE': template}
+    view.latest_image_entry = SimpleNamespace(
+        data={'sensor_user_101': 5.0, 'sensor_user_103': 1.2, 'sensor_user_104': 4.5,
+              'cloudiness_index': 42.0},
+        exposure=0.0, exp_elapsed=0.0, gain=0.0, binmode=1, temp=0.0,
+        adu=0.0, sqm=0.0, stars=0, detections=0, process_elapsed=0.0,
+    )
+
+    assert view.get_status_text(view.get_image_data()) == '<div>Wind 5.0 Rain 1.2/4.5 Cloud 42</div>'
+
+
 @pytest.mark.parametrize('metadata,expected', [
     ({'sensor_user_103': 1.2, 'sensor_user_104': 4.5}, '1.2 / 4.5'),
     ({}, '0.0 / 0.0'),

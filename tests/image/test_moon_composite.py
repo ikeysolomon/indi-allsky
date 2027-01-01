@@ -817,8 +817,7 @@ def test_fits_roi_composite_reuses_normal_decoder(tmp_path, mode, bits, sensor_s
         # Exercise real ImageData properties and prove the calibrated buffer is
         # the one consumed by the guided ROI path.
         assert short_ref.camera_id == 7
-        calibrated = short_ref.hdulist[0].data.copy()
-        calibrated[..., 60, 60] = 181
+        calibrated = numpy.full_like(short_ref.hdulist[0].data, 181)
         short_ref.hdulist[0].data = calibrated
 
     processor._calibrate = mock.Mock(side_effect=calibrate_short_frame)

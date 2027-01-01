@@ -1961,7 +1961,7 @@ class ImageProcessor(object):
                 short_ref.hole_mask = None
                 self.correct_asi676mc_frame(short_ref)
                 self._calibrate(short_ref)
-                hdu.data = short_ref.hdulist[0].data
+                calibrated_sensor = short_ref.hdulist[0].data
 
                 motion = numpy.zeros(2)
                 if guide is not None:
@@ -1978,9 +1978,9 @@ class ImageProcessor(object):
                         raise ValueError('Moon moved too far between exposures for a reliable local replacement')
                     my, mx = numpy.nonzero(replacement_mask)
                     expected = (offset_x + roi[0] + float(mx.mean()), offset_y + roi[1] + float(my.mean()))
-                    sensor = hdu.data[..., offset_y:bottom, offset_x:right]
+                    sensor = calibrated_sensor[..., offset_y:bottom, offset_x:right]
                 else:
-                    sensor = hdu.data
+                    sensor = calibrated_sensor
 
                 if int(hdu.header['BITPIX']) == 8:
                     detection = sensor

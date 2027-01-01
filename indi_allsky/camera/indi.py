@@ -659,7 +659,11 @@ class IndiClient(PyIndi.BaseClient):
     def moonCompositeComplete(self):
         with self._moon_composite_lock:
             capture = self._moon_capture
-            return capture is not None and capture.status == 'complete'
+            return (
+                capture is not None
+                and capture.long_request is not None
+                and capture.status == 'complete'
+            )
 
 
     def clearMoonComposite(self):

@@ -1,21 +1,86 @@
 (function() {
-    // Keep zero-based visibility IDs aligned with one-based renderer bounds keys.
-    window.IndiAllSkyTextGroups = {
-        getVisibilityIds: function(template) {
-            const normalizedTemplate = template.replace(/\\n/g, '\\n');
-            const matches = Array.from(normalizedTemplate.matchAll(/^\s*#\s*xy\s*:/gim));
-            if (!matches.length) return [0];
+    const TEXT_GROUP_COLOR_COUNT = 8;  // matches the palette in overlays.html
+    const MAX_TEXT_GROUP_ITEMS = 3;
 
-            const preamble = normalizedTemplate.slice(0, matches[0].index);
-            const hasPreamble = preamble.split(/\r?\n/).some(function(line) {
-                const trimmed = line.trim();
-                return trimmed && !trimmed.startsWith('#');
+    function describeLabelLine(line) {
+        const literal = line.split('{')[0].replace(/[^\p{L}\p{N}%)]+$/u, '').trim();
+        if (/\p{L}/u.test(literal)) return literal.length > 24 ? literal.slice(0, 23) + '…' : literal;
+        const field = /\{([a-z_][a-z0-9_]*)/i.exec(line);
+        if (!field) return '';
+        if (/^(timestamp|ts)(_utc)?$/i.test(field[1])) return 'Date & time';
+        const words = field[1].replace(/_/g, ' ');
+        return words.charAt(0).toUpperCase() + words.slice(1);
+    }
+
+    function describeTextGroup(heading, lines) {
+        const items = Array.from(new Set(lines.filter(function(line) {
+            return !line.startsWith('#');
+        }).map(describeLabelLine).filter(Boolean)));
+        if (!items.length) return heading;
+        const hiddenCount = items.length - MAX_TEXT_GROUP_ITEMS;
+        return heading + ': ' + items.slice(0, MAX_TEXT_GROUP_ITEMS).join(', ')
+            + (hiddenCount > 0 ? ' +' + hiddenCount + ' more' : '');
+    }
+
+    // Prefer the name written after # xy, with or without parentheses. Position
+    // names are recalculated because dragging changes the coordinates but not the comment.
+    function getTextGroupHeading(xyLine, imageSize) {
+        const comment = xyLine.replace(/^#\s*xy\s*:\s*-?\d+\s*,\s*-?\d+/i, '').replace(/\[[^\]]*\]/g, '').trim();
+        const parenthesized = /\(([^)]+)\)/.exec(comment);
+        const name = (parenthesized ? parenthesized[1] : comment).trim();
+        if (name && !/^((upper|lower|top|bottom|middle|cent(er|re)|left|right)[\s-]*)+$/i.test(name)) return name;
+
+        const xy = /xy\s*:\s*(-?\d+)\s*,\s*(-?\d+)/i.exec(xyLine);
+        if (!xy) return 'Text';
+        const isFarSide = function(value, size) {
+            if (!size) return value < 0;
+            return (value < 0 ? size + value : value) > size / 2;
+        };
+        return (isFarSide(Number(xy[2]), imageSize && imageSize.naturalHeight) ? 'Lower ' : 'Upper ')
+            + (isFarSide(Number(xy[1]), imageSize && imageSize.naturalWidth) ? 'right' : 'left');
+    }
+
+    window.IndiAllSkyTextGroups = {
+        // Describe each group once so the visibility list and preview boxes agree.
+        // visibilityId is the renderer's zero-based ID; boundsKey is its one-based
+        // #xy key, which is null for unpositioned text because that has no box.
+        getGroups: function(template, imageSize) {
+            const lines = template.split(/\r?\n|\\n/).map(function(line) { return line.trim(); });
+            const starts = [];
+            lines.forEach(function(line, index) {
+                if (/^#\s*xy\s*:/i.test(line)) starts.push(index);
             });
-            const firstGroupId = hasPreamble ? 1 : 0;
-            const positionedGroupIds = matches.map(function(match, index) {
-                return index + firstGroupId;
+            const preamble = lines.slice(0, starts.length ? starts[0] : lines.length);
+            const hasPreamble = !starts.length || preamble.some(function(line) {
+                return line && !line.startsWith('#');
             });
-            return hasPreamble ? [0].concat(positionedGroupIds) : positionedGroupIds;
+
+            const groups = starts.map(function(start, index) {
+                return {
+                    visibilityId: index + (hasPreamble ? 1 : 0),
+                    boundsKey: 'text_' + (index + 1),
+                    colorIndex: index % TEXT_GROUP_COLOR_COUNT,
+                    name: describeTextGroup(
+                        getTextGroupHeading(lines[start], imageSize),
+                        lines.slice(start + 1, starts[index + 1])
+                    )
+                };
+            });
+            if (hasPreamble) {
+                groups.unshift({
+                    visibilityId: 0,
+                    boundsKey: null,
+                    colorIndex: null,
+                    name: describeTextGroup(starts.length ? 'Unpositioned text' : 'All text', preamble)
+                });
+            }
+
+            const nameCounts = {};
+            groups.forEach(function(group) {
+                nameCounts[group.name] = (nameCounts[group.name] || 0) + 1;
+                if (nameCounts[group.name] > 1) group.name += ' (' + nameCounts[group.name] + ')';
+            });
+            return groups;
         },
         getTemplateIndex: function(boundsKey) {
             const match = /^text_(\d+)$/.exec(boundsKey);
@@ -126,8 +191,30 @@
             if (key === 'image_overlay') return 'Image overlay';
             if (key === 'logo') return 'Logo';
             if (key === 'lightgraph') return 'Lightgraph';
-            const match = /^text_(\d+)$/.exec(key);
-            return match ? 'Text group ' + match[1] : key;
+            const group = findTextGroup(key);
+            return group ? group.name : key;
+        }
+
+        function findTextGroup(key) {
+            const templateField = document.getElementById('IMAGE_LABEL_TEMPLATE');
+            if (!templateField) return undefined;
+            return window.IndiAllSkyTextGroups.getGroups(templateField.value, image).find(function(group) {
+                return group.boundsKey === key;
+            });
+        }
+
+        // Names and colors follow the template, which can change while a handle exists.
+        function describeOverlayHandle(key) {
+            const handle = overlayHandles[key];
+            const label = overlayKeyLabel(key);
+            const group = findTextGroup(key);
+            handle.textContent = label;
+            handle.title = label;
+            handle.setAttribute(
+                'aria-label',
+                'Move ' + label + ' overlay. Drag or use arrow keys; hold Shift to move 10 pixels. Overlapping elements are prevented.'
+            );
+            if (group) handle.setAttribute('data-text-group-color', group.colorIndex);
         }
 
         function writeTextGroupCoordinates(key, rect, originRect) {
@@ -265,11 +352,6 @@
             const handle = document.createElement('button');
             handle.type = 'button';
             handle.className = 'composition-overlay-handle';
-            handle.textContent = overlayKeyLabel(key);
-            handle.setAttribute(
-                'aria-label',
-                'Move ' + overlayKeyLabel(key) + ' overlay. Drag or use arrow keys; hold Shift to move 10 pixels. Overlapping elements are prevented.'
-            );
             handle.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight ArrowUp ArrowDown');
             Object.assign(handle.style, {
                 position: 'absolute',
@@ -433,6 +515,7 @@
                 if (!overlayHandles[key]) {
                     createOverlayHandle(key);
                 }
+                describeOverlayHandle(key);
                 positionOverlayHandle(key, rect);
             });
         }

@@ -49,10 +49,6 @@
 
         function updatePositionAvailability() {
             const legacy = hasLegacyPositioning();
-            if (defaultButton) {
-                defaultButton.disabled = legacy;
-                defaultButton.setAttribute('aria-disabled', legacy ? 'true' : 'false');
-            }
             canvas.setAttribute('aria-disabled', legacy ? 'true' : 'false');
             canvas.style.cursor = legacy ? 'not-allowed' : 'crosshair';
             // The marker has no meaning when #xy / #anchor place the label.
@@ -135,11 +131,6 @@
             positionGuide.style.top = y + '%';
             positionGuide.style.display = 'block';
             if (positionStatus) positionStatus.textContent = 'Preset: ' + position.replace('-', ' ');
-            if (defaultButton) {
-                defaultButton.classList.toggle('tw:btn-primary', position === defaultPosition);
-                defaultButton.classList.toggle('tw:btn-ghost', position !== defaultPosition);
-                defaultButton.setAttribute('aria-pressed', position === defaultPosition ? 'true' : 'false');
-            }
         }
 
         function saveDirective(value) {
@@ -225,15 +216,26 @@
 
         if (defaultButton) {
             defaultButton.addEventListener('click', function() {
-                saveAnchor(defaultPosition);
+                // Text groups use #xy; other templates use one #position block.
+                const hasTextGroups = window.IndiAllSkyTextGroups.getGroups(templateField.value).some(function(group) {
+                    return group.boundsKey;
+                });
+                if (hasTextGroups) {
+                    const resetTemplate = window.IndiAllSkyTextGroups.resetPositions(
+                        templateField.value,
+                        defaultButton.dataset.defaultTemplate,
+                        templateField.defaultValue,
+                        renderedImage.getCompositionBounds ? renderedImage.getCompositionBounds() : null
+                    );
+                    if (resetTemplate !== templateField.value) {
+                        templateField.value = resetTemplate;
+                        templateField.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
+                } else {
+                    saveAnchor(defaultPosition);
+                }
 
-                // The shared composition reset also restores the Lightgraph's
-                // original centred, top-aligned position.
-                const lightgraphDefaults = {
-                    LIGHTGRAPH_OVERLAY__OFFSET_X: 0,
-                    LIGHTGRAPH_OVERLAY__Y: 10
-                };
-                Object.entries(lightgraphDefaults).forEach(function(entry) {
+                Object.entries(JSON.parse(defaultButton.dataset.overlayDefaults)).forEach(function(entry) {
                     const field = document.getElementById(entry[0]);
                     if (!field) return;
                     field.value = String(entry[1]);

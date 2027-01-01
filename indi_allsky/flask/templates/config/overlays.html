@@ -79,6 +79,16 @@
   align-items: center;
   gap: .5rem;
 }
+.indi-composition-reset {
+  background-color: #d6336c;
+  border-color: #d6336c;
+  color: #000;
+}
+.indi-composition-reset:hover,
+.indi-composition-reset:focus-visible {
+  background-color: #e64980;
+  border-color: #e64980;
+}
 .indi-composition-fullscreen-exit {
   display: none;
   position: absolute;
@@ -166,11 +176,11 @@
                                     <span class="tw:text-xs tw:font-semibold tw:text-base-content">Label position</span>
                                     <span id="IMAGE_LABEL_TEMPLATE-position-status" class="tw:text-[0.7rem] tw:text-base-content/60">{{ image_label_default_position_label }}</span>
                                 </div>
-                                <button type="button" id="IMAGE_LABEL_TEMPLATE-default-position" class="tw:btn tw:btn-sm tw:btn-outline tw:self-start" aria-label="Reset label and Lightgraph positions" title="Restore the default label and Lightgraph positions">
+                                <button type="button" id="IMAGE_LABEL_TEMPLATE-default-position" class="tw:btn tw:btn-sm indi-composition-reset" data-default-template="{{ image_label_default_template }}" data-overlay-defaults='{{ overlay_position_defaults | tojson }}' title="Move every text group and overlay back to its default position. Nothing is saved until you select Save Configuration.">
                                     <i class="tw:icon-[lucide--rotate-ccw] tw:w-4 tw:h-4" aria-hidden="true"></i>
-                                    Reset Label and Lightgraph
+                                    Reset to default
                                 </button>
-                                <p class="tw:text-[0.7rem] tw:text-base-content/60">This resets only the label and Lightgraph to their default positions. Drag objects independently; arrow keys fine-tune the label position.</p>
+                                <p class="tw:text-[0.7rem] tw:text-base-content/60">Drag objects independently; arrow keys fine-tune the label position. <strong>Reset to default</strong> above the preview moves every text group and overlay back to its default position.</p>
                             </div>
                             <div class="tw:rounded-[var(--radius-box)] tw:border tw:border-base-300 tw:p-3 tw:flex tw:flex-col tw:gap-2">
                                 <span class="tw:text-xs tw:font-semibold tw:text-base-content">Move individual overlays</span>

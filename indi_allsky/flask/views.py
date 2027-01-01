@@ -64,6 +64,10 @@ from ..overlay.countryFlagChoices import (
 )
 from ..overlay.countryFlagOverlay import IndiAllskyCountryFlagOverlay
 from ..overlay.countryFlagCache import ensure_country_flag_cache, start_country_flag_cache_worker
+from ..overlay.overlay_constants import (
+    IMAGE_OVERLAY_DEFAULT_X_OFFSET_PX, IMAGE_OVERLAY_DEFAULT_Y_OFFSET_PX,
+    MOON_OVERLAY_DEFAULT_X, MOON_OVERLAY_DEFAULT_Y,
+)
 from ..overlay.imageLabelPositions import (
     IMAGE_LABEL_POSITION_CHOICES, IMAGE_LABEL_POSITIONS, IMAGE_LABEL_DEFAULT_POSITION,
     IMAGE_LABEL_DEFAULT_POSITION_LABEL, IMAGE_LABEL_POSITION_GRID_DIVISIONS,
@@ -4879,6 +4883,20 @@ class ConfigView(FormView):
         form_data.update(sensor_form_data(self.indi_allsky_config))
         context['form_config'] = IndiAllskyConfigForm(data=form_data)
         context['install_location'] = get_install_location()
+        context['image_label_default_template'] = self._indi_allsky_config_obj.base_config['IMAGE_LABEL_TEMPLATE']
+        context['overlay_position_defaults'] = {
+            'MOON_OVERLAY__X'              : MOON_OVERLAY_DEFAULT_X,
+            'MOON_OVERLAY__Y'              : MOON_OVERLAY_DEFAULT_Y,
+            'COUNTRY_FLAG_POSITION'        : COUNTRY_FLAG_DEFAULT_POSITION,
+            'COUNTRY_FLAG_X'               : '',  # empty uses the corner position
+            'COUNTRY_FLAG_Y'               : '',
+            'LOGO_OVERLAY_X'               : 0,
+            'LOGO_OVERLAY_Y'               : 0,
+            'IMAGE_OVERLAY__A_X'           : IMAGE_OVERLAY_DEFAULT_X_OFFSET_PX,
+            'IMAGE_OVERLAY__A_Y'           : IMAGE_OVERLAY_DEFAULT_Y_OFFSET_PX,
+            'LIGHTGRAPH_OVERLAY__OFFSET_X' : 0,
+            'LIGHTGRAPH_OVERLAY__Y'        : 10,
+        }
         context['image_label_position_choices'] = IMAGE_LABEL_POSITION_CHOICES
         context['image_label_positions'] = IMAGE_LABEL_POSITIONS
         context['image_label_default_position'] = IMAGE_LABEL_DEFAULT_POSITION

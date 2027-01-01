@@ -88,6 +88,9 @@
             window.setTimeout(function() { URL.revokeObjectURL(url); }, 60000);
         });
 
+        const resetButton = document.getElementById('IMAGE_LABEL_TEMPLATE-default-position');
+        if (resetButton) toolbar.appendChild(resetButton);
+
         // Zoom inside a fixed-size viewport so an enlarged image scrolls instead
         // of covering the neighbouring controls.
         function setZoom(value) {

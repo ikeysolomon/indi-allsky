@@ -40,7 +40,87 @@
             + (isFarSide(Number(xy[1]), imageSize && imageSize.naturalWidth) ? 'right' : 'left');
     }
 
+    const DEFAULT_LABEL_SIZE = 30;
+    const LABEL_EDGE_MARGIN = 15;
+
+    // Split on real and escaped line breaks. Odd entries are the separators, so
+    // joining the parts reproduces the template exactly.
+    function parsePositionedGroups(template) {
+        const parts = template.split(/(\r?\n|\\n)/);
+        const groups = [];
+        for (let index = 0; index < parts.length; index += 2) {
+            const xy = /^(\s*#\s*xy\s*:\s*)(-?\d+)(\s*,\s*)(-?\d+)(.*)$/i.exec(parts[index]);
+            if (xy) {
+                const parenthesized = /\(([^)]+)\)/.exec(xy[5]);
+                groups.push({
+                    partIndex: index,
+                    xy: xy,
+                    name: (parenthesized ? parenthesized[1] : xy[5].replace(/\[[^\]]*\]/g, '')).trim().toLowerCase(),
+                    fields: new Set()
+                });
+            } else if (groups.length && !parts[index].trim().startsWith('#')) {
+                for (const field of parts[index].matchAll(/\{([a-z_]\w*)/gi)) {
+                    groups[groups.length - 1].fields.add(field[1]);
+                }
+            }
+        }
+        return {parts: parts, groups: groups};
+    }
+
     window.IndiAllSkyTextGroups = {
+        // Move each #xy group to the position of its counterpart in the default
+        // template: first by name, then by the values they share. Groups without a
+        // counterpart return to their saved position.
+        resetPositions: function(template, defaultTemplate, savedTemplate, bounds) {
+            const current = parsePositionedGroups(template);
+            const available = parsePositionedGroups(defaultTemplate).groups;
+            const saved = parsePositionedGroups(savedTemplate).groups;
+            const size = /^\s*#.*?size:(\d+)/im.exec(template.replace(/\\n/g, '\n'));
+            const scale = size ? Number(size[1]) / DEFAULT_LABEL_SIZE : 1;
+            const targets = new Map();
+
+            function claim(group, match) {
+                if (!match) return;
+                targets.set(group, match);
+                available.splice(available.indexOf(match), 1);
+            }
+            current.groups.forEach(function(group) {
+                claim(group, group.name && available.find(function(candidate) {
+                    return candidate.name === group.name;
+                }));
+            });
+            current.groups.forEach(function(group) {
+                if (targets.has(group)) return;
+                let best = null;
+                let bestShared = 0;
+                available.forEach(function(candidate) {
+                    const shared = Array.from(group.fields).filter(function(field) {
+                        return candidate.fields.has(field);
+                    }).length;
+                    if (shared > bestShared) {
+                        best = candidate;
+                        bestShared = shared;
+                    }
+                });
+                claim(group, best);
+            });
+
+            current.groups.forEach(function(group, index) {
+                const target = targets.get(group);
+                const savedGroup = saved.length === current.groups.length ? saved[index] : null;
+                if (!target && !savedGroup) return;
+                let x = Number((target || savedGroup).xy[2]);
+                let y = Number((target || savedGroup).xy[4]);
+                if (target && y < 0) {
+                    // Larger text or extra lines need more room above the bottom edge.
+                    const rect = bounds && bounds['text_' + (index + 1)];
+                    y = Math.round(y * scale);
+                    if (rect) y = Math.min(y, -Math.ceil(rect.height + LABEL_EDGE_MARGIN));
+                }
+                current.parts[group.partIndex] = group.xy[1] + x + group.xy[3] + y + group.xy[5];
+            });
+            return current.parts.join('');
+        },
         // Describe each group once so the visibility list and preview boxes agree.
         // visibilityId is the renderer's zero-based ID; boundsKey is its one-based
         // #xy key, which is null for unpositioned text because that has no box.
@@ -182,6 +262,10 @@
         let latestOverlayBounds = {};
         const placementEngine = new OverlayPlacementEngine(image);
         const overlayHandles = {};
+
+        image.getCompositionBounds = function() {
+            return latestOverlayBounds;
+        };
 
         image.findNearestCompositionPosition = function(key, rect) {
             return placementEngine.findNearestAvailablePosition(key, rect);

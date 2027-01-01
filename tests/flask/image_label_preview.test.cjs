@@ -21,6 +21,11 @@ const tabsSource = fs.readFileSync(
     'utf8',
 );
 
+const textGroupSource = compositionSource.slice(
+    compositionSource.indexOf('    const TEXT_GROUP_COLOR_COUNT'),
+    compositionSource.indexOf('    function initCompositionPreview()'),
+);
+
 class FakeElement {
     constructor(attributes = {}) {
         this.attributes = {...attributes};
@@ -142,7 +147,7 @@ function createLabelPage(template) {
     };
     vm.runInNewContext(previewSource, {document, Event: FakeEvent, window});
     return {
-        field, canvas, guide, renderedImage, get, timers,
+        field, canvas, guide, renderedImage, get, timers, window,
         hasElement: id => ids.has(id),
         runTimerWithDelay(delay) {
             const index = timers.findIndex(timer => timer.delay === delay);
@@ -184,24 +189,59 @@ test('free positioning waits for production label measurements before saving coo
     assert.equal(page.field.value, '#position:500,444\nExample {temp}');
 });
 
-test('the shared composition reset restores the Lightgraph default position', () => {
-    const {get} = createLabelPage('Example {temp}');
-    const offset = get('LIGHTGRAPH_OVERLAY__OFFSET_X');
-    const y = get('LIGHTGRAPH_OVERLAY__Y');
+test('reset moves every overlay and text group to its default position', () => {
+    const page = createLabelPage('# xy:400,500 (Upper Right)\nDate {timestamp:%Y}');
+    const {get, field, renderedImage, window} = page;
     const resetButton = get('IMAGE_LABEL_TEMPLATE-default-position');
-    offset.value = '42';
-    y.value = '-35';
-    offset.addEventListener('input', () => {});
-    y.addEventListener('input', () => {});
-    y.addEventListener('change', () => {});
+    assert.equal(resetButton.disabled, false, 'templates with #xy groups must be resettable');
+    resetButton.dataset = {
+        defaultTemplate: '# xy:-15,15 (Upper Right)\n{timestamp:%Y}',
+        overlayDefaults: JSON.stringify({MOON_OVERLAY__X: -500, COUNTRY_FLAG_X: '', LIGHTGRAPH_OVERLAY__Y: 10}),
+    };
+    vm.runInNewContext(textGroupSource, {window});
+    field.defaultValue = field.value;
+    renderedImage.getCompositionBounds = () => ({});
+    get('MOON_OVERLAY__X').value = '42';
+    get('COUNTRY_FLAG_X').value = '600';
+    const changed = [];
+    get('MOON_OVERLAY__X').addEventListener('change', () => changed.push('moon'));
+    field.addEventListener('input', () => changed.push('template'));
 
     resetButton.dispatch('click');
 
-    assert.equal(offset.value, '0');
-    assert.equal(y.value, '10');
-    assert.equal(offset.listeners.input.length, 1);
-    assert.equal(y.listeners.input.length, 1);
-    assert.equal(y.listeners.change.length, 1);
+    assert.equal(field.value, '# xy:-15,15 (Upper Right)\nDate {timestamp:%Y}');
+    assert.equal(get('MOON_OVERLAY__X').value, '-500');
+    assert.equal(get('COUNTRY_FLAG_X').value, '', 'an empty flag coordinate returns it to its corner');
+    assert.equal(get('LIGHTGRAPH_OVERLAY__Y').value, '10');
+    assert.deepEqual(changed, ['template', 'moon']);
+});
+
+test('reset matches text groups by name, then content, then saved position', () => {
+    const window = {};
+    vm.runInNewContext(textGroupSource, {window});
+    const reset = window.IndiAllSkyTextGroups.resetPositions;
+    const defaults = [
+        '# size:30', '# xy:-15,15 (Upper Right)', '{timestamp:%Y}', '{latitude:0.0f}',
+        '# xy:-15,-240 (Lower Right) [Use -15,-450 for size 60]', '{sun_alt:0.0f}',
+        '# xy:15,15 (Upper Left)', '{exposure:0.1f}', '{gain_f:0.1f}',
+    ].join('\n');
+    const template = place => [
+        '# size:30', place('700,300', '(Upper Left)'), 'My {sensor_user_10:0.0f}',
+        place('5,5', 'Moved'), '{sun_alt:0.0f}',
+        place('900,900', '(My sensors)'), '{sensor_user_11:0.0f}',
+    ].join('\n');
+    const current = template((xy, name) => `# xy:${xy} ${name}`);
+    const savedPositions = ['1,1', '2,2', '333,444'];
+    const saved = template((_, name) => `# xy:${savedPositions.shift()} ${name}`);
+
+    assert.deepEqual(reset(current, defaults, saved, {}).split('\n').filter(line => line.includes('xy')), [
+        '# xy:15,15 (Upper Left)', '# xy:-15,-240 Moved', '# xy:333,444 (My sensors)',
+    ]);
+    // A taller group is raised so its last line stays inside the image.
+    assert.match(reset(current, defaults, saved, {text_2: {height: 600}}), /# xy:-15,-615 Moved/);
+    assert.match(reset(current.replace('size:30', 'size:60'), defaults, saved, {}), /# xy:-15,-480 Moved/);
+    // Line endings and escaped line breaks are kept.
+    assert.equal(reset('# xy:1,1\\n{gain_f}\r\nEnd', defaults, '', {}), '# xy:15,15\\n{gain_f}\r\nEnd');
 });
 
 test('a template containing only the position directive passes the syntax check', () => {

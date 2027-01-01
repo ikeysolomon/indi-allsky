@@ -143,7 +143,8 @@ def config_endpoint(monkeypatch, tmp_path):
 
         def context():
             view = namespace['ConfigView']()
-            view.indi_allsky_config = Config().config
+            view._indi_allsky_config_obj = Config()
+            view.indi_allsky_config = view._indi_allsky_config_obj.config
             view.indi_allsky_config_id = 1
             view.camera = SimpleNamespace(minGain=0, maxGain=100, minBinning=1,
                                           maxBinning=4, minExposure=0.001, maxExposure=120)
@@ -170,9 +171,23 @@ def config_endpoint(monkeypatch, tmp_path):
 
 
 def test_image_label_context_uses_shared_position_mapping(config_endpoint):
-    client, _, _, context = config_endpoint
+    client, Config, _, context = config_endpoint
     with client.application.test_request_context():
         values = context()
+
+    # The reset button must use the same defaults as a new installation.
+    defaults = Config._base_config
+    assert values['image_label_default_template'] == defaults['IMAGE_LABEL_TEMPLATE']
+    positions = values['overlay_position_defaults']
+    for field, section, key in (
+            ('MOON_OVERLAY__X', 'MOON_OVERLAY', 'X'), ('MOON_OVERLAY__Y', 'MOON_OVERLAY', 'Y'),
+            ('IMAGE_OVERLAY__A_X', 'IMAGE_OVERLAY', 'A_X'), ('IMAGE_OVERLAY__A_Y', 'IMAGE_OVERLAY', 'A_Y'),
+            ('LIGHTGRAPH_OVERLAY__OFFSET_X', 'LIGHTGRAPH_OVERLAY', 'OFFSET_X'),
+            ('LIGHTGRAPH_OVERLAY__Y', 'LIGHTGRAPH_OVERLAY', 'Y'),
+    ):
+        assert positions[field] == defaults[section][key]
+    for field in ('LOGO_OVERLAY_X', 'LOGO_OVERLAY_Y', 'COUNTRY_FLAG_POSITION'):
+        assert positions[field] == defaults[field]
 
     assert values['image_label_position_choices'] == IMAGE_LABEL_POSITION_CHOICES
     assert values['image_label_positions'] == IMAGE_LABEL_POSITIONS

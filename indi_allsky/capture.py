@@ -458,6 +458,8 @@ class CaptureWorker(Process):
                 if bool(self.night_av[constants.NIGHT_NIGHT]) != self.night:
                     ### Change between day and night
 
+                    if self.night:
+                        self.moon_composite_retry_blocked = False
                     self.reconfigure_camera = True
 
                     # update transition time
@@ -2487,7 +2489,7 @@ class CaptureWorker(Process):
         if suspend:
             self.moon_composite_suspended = True
         logger.error(
-            'Moon composite failure %d/3%s: %s. Resetting capture connection before retrying.',
+            'Moon composite failure %d/3%s: %s. Resetting connection and resuming ordinary capture.',
             self.moon_composite_failures,
             ' (disabled until configuration reload/restart)' if suspend else '',
             reason,

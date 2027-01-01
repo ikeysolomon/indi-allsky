@@ -236,6 +236,7 @@ class CaptureWorker(Process):
         from .moon import validate_config
         validate_config(config)
         self.moon_composite_suspended = False
+        self.moon_composite_retry_blocked = False
         self.moon_composite_failures = 0
         self.error_q = error_q
         self.capture_q = capture_q
@@ -499,6 +500,9 @@ class CaptureWorker(Process):
 
                 elif self.night and bool(self.night_av[constants.NIGHT_MOONMODE]) != self.moonmode:
                     # Switch between night non-moonmode and moonmode
+                    if self.moonmode:
+                        # A failed bracket gets one fresh opportunity after Moon Mode restarts.
+                        self.moon_composite_retry_blocked = False
                     self.reconfigure_camera = True
 
                 elif loop_start_time > self.next_forced_transition_time:
@@ -2478,6 +2482,7 @@ class CaptureWorker(Process):
 
     def _recoverMoonComposite(self, reason):
         self.moon_composite_failures += 1
+        self.moon_composite_retry_blocked = True
         suspend = self.moon_composite_failures >= 3
         if suspend:
             self.moon_composite_suspended = True
@@ -2518,7 +2523,8 @@ class CaptureWorker(Process):
 
         moon = self.config.get('MOON_COMPOSITE', {})
         bracket = (
-            moon.get('ENABLE') and not self.moon_composite_suspended and self.night and self.moonmode
+            moon.get('ENABLE') and not self.moon_composite_suspended
+            and not self.moon_composite_retry_blocked and self.night and self.moonmode
             and not self.focus_mode and not sqm_exposure and not sync
             and exposure > moon.get('EXPOSURE', 0.001)
         )

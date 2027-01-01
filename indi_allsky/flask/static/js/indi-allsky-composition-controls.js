@@ -45,7 +45,7 @@
         toolbar.setAttribute('role', 'toolbar');
         toolbar.setAttribute('aria-label', 'Composition preview tools');
 
-        function makeButton(label, title, action) {
+        function makeButton(parent, label, title, action) {
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'tw:btn tw:btn-sm tw:btn-outline';
@@ -53,43 +53,71 @@
             button.title = title;
             button.setAttribute('aria-label', title);
             button.addEventListener('click', action);
-            toolbar.appendChild(button);
+            parent.appendChild(button);
             return button;
         }
 
         const form = section.closest('form') || document.querySelector('#nav-overlays form');
+        const viewport = document.getElementById('IMAGE_LABEL_TEMPLATE-viewport');
 
-        const zoomOut = makeButton('−', 'Zoom preview out', function() {
-            setZoom(zoom - 0.1);
+        const MIN_ZOOM = 0.5;
+        const MAX_ZOOM = 3;
+        const ZOOM_STEP = 0.25;
+        let zoom = 1;
+
+        const zoomGroup = document.createElement('div');
+        zoomGroup.className = 'tw:join';
+        toolbar.appendChild(zoomGroup);
+        const zoomOut = makeButton(zoomGroup, '−', 'Zoom preview out', function() {
+            setZoom(zoom - ZOOM_STEP);
         });
-        const zoomLabel = document.createElement('span');
-        zoomLabel.className = 'tw:text-xs tw:text-base-content/70';
-        zoomLabel.style.minWidth = '3.5rem';
-        zoomLabel.style.textAlign = 'center';
-        toolbar.appendChild(zoomLabel);
-        const zoomIn = makeButton('+', 'Zoom preview in', function() {
-            setZoom(zoom + 0.1);
-        });
-        makeButton('100%', 'Reset preview zoom to 100 percent', function() {
+        const zoomReset = makeButton(zoomGroup, '100%', 'Reset preview zoom', function() {
             setZoom(1);
         });
-        makeButton('Open full size', 'Open the production-rendered preview at full size', function() {
-            if (renderedImage.src && renderedImage.complete) {
-                window.open(renderedImage.src, '_blank', 'noopener,noreferrer');
-            }
+        const zoomIn = makeButton(zoomGroup, '+', 'Zoom preview in', function() {
+            setZoom(zoom + ZOOM_STEP);
+        });
+        [zoomOut, zoomReset, zoomIn].forEach(function(button) {
+            button.classList.add('tw:join-item');
+        });
+        const openFullSize = makeButton(toolbar, 'Open full size', 'Open the production-rendered preview at full size in a new tab', async function() {
+            // Browsers block top-level navigation to data: URLs, so open a Blob URL.
+            const image = await fetch(renderedImage.src);
+            const url = URL.createObjectURL(await image.blob());
+            window.open(url, '_blank', 'noopener');
+            window.setTimeout(function() { URL.revokeObjectURL(url); }, 60000);
         });
 
-        // Preview zoom and full-screen presentation.
-        let zoom = 1;
+        // Zoom inside a fixed-size viewport so an enlarged image scrolls instead
+        // of covering the neighbouring controls.
         function setZoom(value) {
-            zoom = Math.max(0.5, Math.min(2, Math.round(value * 10) / 10));
+            const previousZoom = zoom;
+            zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, value));
             canvas.style.width = (zoom * 100) + '%';
-            canvas.style.maxWidth = 'none';
-            zoomLabel.textContent = Math.round(zoom * 100) + '%';
-            zoomOut.disabled = zoom <= 0.5;
-            zoomIn.disabled = zoom >= 2;
+            if (viewport) {
+                const centreX = viewport.scrollLeft + viewport.clientWidth / 2;
+                const centreY = viewport.scrollTop + viewport.clientHeight / 2;
+                viewport.style.aspectRatio = zoom > 1 && renderedImage.naturalWidth
+                    ? renderedImage.naturalWidth + ' / ' + renderedImage.naturalHeight
+                    : '';
+                viewport.scrollLeft = centreX * zoom / previousZoom - viewport.clientWidth / 2;
+                viewport.scrollTop = centreY * zoom / previousZoom - viewport.clientHeight / 2;
+            }
+            updateToolbar();
         }
-        setZoom(1);
+
+        function updateToolbar() {
+            const ready = renderedImage.naturalWidth > 0;
+            const percent = Math.round(zoom * 100) + '%';
+            zoomReset.textContent = percent;
+            zoomReset.setAttribute('aria-label', 'Preview zoom ' + percent + '. Reset to 100%');
+            zoomOut.disabled = !ready || zoom <= MIN_ZOOM;
+            zoomReset.disabled = !ready;
+            zoomIn.disabled = !ready || zoom >= MAX_ZOOM;
+            openFullSize.disabled = !ready;
+        }
+        renderedImage.addEventListener('load', updateToolbar);
+        updateToolbar();
 
         const previewHeader = section.querySelector(':scope > div');
         if (previewHeader) previewHeader.insertAdjacentElement('afterend', toolbar);
@@ -141,11 +169,13 @@
             updatePreviewFullscreen();
         }
 
+        const previewControls = document.getElementById('IMAGE_LABEL_TEMPLATE-preview-controls');
+
         // Text-group visibility controls.
         // Expose each existing # xy text block as an independent visibility switch.
         const templateField = form && form.querySelector('[name="IMAGE_LABEL_TEMPLATE"]');
         const disabledField = form && form.querySelector('[name="IMAGE_LABEL_GROUPS_DISABLED"]');
-        if (templateField && disabledField) {
+        if (templateField && disabledField && previewControls) {
             const groupPanel = document.createElement('div');
             groupPanel.className = 'tw:rounded-[var(--radius-box)] tw:border tw:border-base-300 tw:p-3 tw:flex tw:flex-col tw:gap-2';
             const groupHeading = document.createElement('span');
@@ -199,7 +229,7 @@
             }
             renderGroupControls();
             templateField.addEventListener('input', renderGroupControls);
-            toolbar.insertAdjacentElement('afterend', groupPanel);
+            previewControls.insertAdjacentElement('afterbegin', groupPanel);
         }
 
         // Logo upload.

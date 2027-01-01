@@ -55,6 +55,8 @@
             }
             canvas.setAttribute('aria-disabled', legacy ? 'true' : 'false');
             canvas.style.cursor = legacy ? 'not-allowed' : 'crosshair';
+            // The marker has no meaning when #xy / #anchor place the label.
+            if (legacy) positionGuide.style.display = 'none';
             if (positionStatus) {
                 positionStatus.textContent = legacy
                     ? 'Free positioning is unavailable while legacy #xy / #anchor directives are present.'
@@ -310,76 +312,9 @@
         } else applyPreviewAnchor(defaultPosition);
         updatePositionAvailability();
 
-        // Variable names are validated by the server. Keep the browser preview
-        // permissive so new server-supported fields do not require a JS update.
+        // Variable names and format specifiers are validated by the server. Check
+        // only brace and placeholder structure here so valid templates stay quiet.
         // --- Template placeholder preview and validation ---
-        const stringFields = new Set([
-            'rational_exp',
-            'temp_unit',
-            'detections',
-            'owner',
-            'sun_up',
-            'sun_next_rise',
-            'sun_next_set',
-            'sun_next_astro_twilight_rise',
-            'sun_next_astro_twilight_set',
-            'moon_up',
-            'moon_next_rise',
-            'moon_next_set',
-            'mercury_up',
-            'venus_up',
-            'mars_up',
-            'jupiter_up',
-            'saturn_up',
-            'iss_up',
-            'hst_up',
-            'tiangong_up',
-            'location',
-            'smoke_rating',
-            'stack_method',
-            'sidereal_time',
-            'stretch',
-            'dew_heater_status',
-            'fan_status',
-            'wind_dir',
-            'rain_status',
-            'custom_1',
-            'custom_2',
-            'custom_3',
-            'custom_4',
-            'custom_5',
-            'custom_6',
-            'custom_7',
-            'custom_8',
-            'custom_9'
-        ]);
-        const dateFields = new Set(['timestamp', 'ts', 'timestamp_utc', 'ts_utc', 'day_date']);
-        const sampleValues = {
-            timestamp: '2026-12-28 21:30:00',
-            ts: '2026-12-28 21:30:00',
-            timestamp_utc: '2026-12-28 11:30:00',
-            ts_utc: '2026-12-28 11:30:00',
-            day_date: '2026-12-28',
-            exposure: 10,
-            gain: 100,
-            gain_f: 100.0,
-            temp: 22.6,
-            temp_unit: 'C',
-            stars: 124,
-            owner: 'Observatory',
-            location: 'Example location',
-            wind_speed: 12.4,
-            wind_dir: 'NE',
-            rain_status: 'No Rain',
-            rain_rate: 0.0,
-            rain_24h: 0.2,
-            moon_phase: 62.5,
-            sun_alt: -24.0,
-            smoke_rating: 'Clear',
-            stretch: 'Off',
-            stack_method: 'Maximum'
-        };
-
         function validateAndRender() {
             const template = templateField.value || '';
             const warnings = [];
@@ -427,7 +362,6 @@
                 const token = template.slice(cursor + 1, close);
                 const colon = token.indexOf(':');
                 const fieldPart = colon === -1 ? token : token.slice(0, colon);
-                const spec = colon === -1 ? '' : token.slice(colon + 1);
                 const conversionIndex = fieldPart.indexOf('!');
                 const name = conversionIndex === -1 ? fieldPart : fieldPart.slice(0, conversionIndex);
                 const conversion = conversionIndex === -1 ? '' : fieldPart.slice(conversionIndex + 1);
@@ -437,14 +371,6 @@
                         'Line ' + fieldLine + ': malformed placeholder {' + token +
                         '}. Use {field_name[:format]}.'
                     );
-                } else {
-                    const supportedFormat = !spec || isPlausibleFormat(name, spec);
-                    if (!supportedFormat) {
-                        warnings.push(
-                            'Line ' + fieldLine + ': format specifier "' + spec + '" for {' + name +
-                            '} is not evaluated by this browser check; the server validates it when saved.'
-                        );
-                    }
                 }
                 cursor = close + 1;
             }
@@ -459,38 +385,6 @@
                     : 'Enter a template to check its syntax.');
             status.setAttribute('role', 'status');
 
-        }
-
-        // Return only numeric formats that the browser preview can reproduce
-        // without approximating Python's width, alignment, or date formatting.
-        function parseNumericFormat(spec) {
-            const match = spec.match(/^(?:0)?\.(\d+)([fFeEgG%])$/);
-            if (!match) return null;
-
-            const precision = Number(match[1]);
-            const type = match[2].toLowerCase();
-            // toFixed/toExponential accept 0-100; toPrecision accepts 1-100.
-            if (
-                !Number.isInteger(precision)
-                || precision > 100
-                || (type === 'g' ? precision < 1 : precision < 0)
-            ) {
-                return null;
-            }
-
-            return {precision, type};
-        }
-
-        function isPlausibleFormat(name, spec) {
-            if (/[{}]/.test(spec) || dateFields.has(name)) return false;
-
-            // Keep the browser preview to a small, accurately implemented subset
-            // of Python's format mini-language. Unsupported formats stay illustrative.
-            if (stringFields.has(name)) return spec === 's';
-
-            const sample = sampleValues[name];
-            if (spec === 'd') return Number.isInteger(sample);
-            return typeof sample === 'number' && parseNumericFormat(spec) !== null;
         }
 
         templateField.addEventListener('input', function() {

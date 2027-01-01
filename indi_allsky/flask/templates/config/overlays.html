@@ -8,8 +8,15 @@
 }
 .composition-overlay-handle {
   border: 2px solid var(--indi-composition-handle-border);
+  background: transparent;
+  color: transparent;
+}
+/* Show the name only while interacting so it does not cover the rendered text. */
+.composition-overlay-handle:hover,
+.composition-overlay-handle:focus-visible {
   background: var(--indi-composition-handle-background);
   color: #fff;
+  text-shadow: 0 0 3px #000, 0 0 3px #000;
 }
 .composition-overlay-handle.is-colliding {
   border-color: var(--indi-composition-collision-border);
@@ -31,9 +38,18 @@
 .indi-composition-controls-pane {
   min-width: 0;
 }
-.indi-composition-preview-pane {
+.indi-composition-viewport {
   max-width: 100%;
-  overflow-x: auto;
+  overflow: auto;
+}
+#IMAGE_LABEL_TEMPLATE-canvas {
+  margin-inline: auto;
+}
+#IMAGE_LABEL_TEMPLATE-canvas:not(.has-preview) {
+  min-height: 14rem;
+}
+#IMAGE_LABEL_TEMPLATE-canvas:not(.has-preview) > #IMAGE_LABEL_TEMPLATE-position-guide {
+  visibility: hidden;
 }
 .indi-composition-controls-pane {
   display: flex;
@@ -59,8 +75,11 @@
   }
   .indi-composition-preview-pane {
     position: sticky;
-    top: 1rem;
+    /* Clear the sticky Save Configuration bar. */
+    top: 4rem;
     align-self: start;
+    max-height: calc(100vh - 11.5rem);
+    overflow-y: auto;
   }
 }
 #IMAGE_LABEL_TEMPLATE-canvas:fullscreen {
@@ -114,15 +133,17 @@
                     <div id="IMAGE_LABEL_GROUPS_DISABLED-field" data-logo-upload-url="{{ url_for('indi_allsky.ajax_logo_overlay_upload_view') }}" hidden>
                         {{ form_config.IMAGE_LABEL_GROUPS_DISABLED() }}
                     </div>
-                    <div class="tw:grid tw:grid-cols-1 tw:lg:grid-cols-3 tw:gap-4 tw:items-start">
-                        <div class="tw:flex tw:flex-col tw:gap-2 tw:lg:col-span-2">
-                            <div id="IMAGE_LABEL_TEMPLATE-canvas" data-label-positions='{{ image_label_positions | tojson }}' data-label-default-position="{{ image_label_default_position }}" data-label-grid-divisions="{{ image_label_position_grid_divisions }}" data-label-position-directive="{{ image_label_position_directive }}" data-label-legacy-directive-pattern="{{ image_label_legacy_directive_pattern }}" data-processing-page-url="{{ url_for('indi_allsky.image_processing_view') }}" data-processing-endpoint-url="{{ url_for('indi_allsky.js_image_processing_view') }}" class="tw:relative tw:bg-black tw:rounded-[var(--radius-box)] tw:shadow-sm" style="background-color: #071321;" tabindex="0" aria-label="Image composition preview. Drag the label block or an overlay to position it freely." aria-describedby="IMAGE_LABEL_TEMPLATE-preview-help">
-                                <img id="IMAGE_LABEL_TEMPLATE-rendered" class="tw:block tw:h-auto tw:w-full" alt="Production-rendered image composition preview" style="display:none;" />
-                                <span id="IMAGE_LABEL_TEMPLATE-position-guide" aria-hidden="true" style="position:absolute; left:2%; top:98%; width:14px; height:14px; border:2px solid #fff; border-radius:50%; background:rgba(14,165,233,.9); box-shadow:0 0 0 3px rgba(14,165,233,.25); transform:translate(-50%,-50%); pointer-events:none; z-index:10;"></span>
+                    <div class="tw:flex tw:flex-col tw:gap-4">
+                        <div class="tw:flex tw:flex-col tw:gap-2">
+                            <div id="IMAGE_LABEL_TEMPLATE-viewport" class="indi-composition-viewport">
+                                <div id="IMAGE_LABEL_TEMPLATE-canvas" data-label-positions='{{ image_label_positions | tojson }}' data-label-default-position="{{ image_label_default_position }}" data-label-grid-divisions="{{ image_label_position_grid_divisions }}" data-label-position-directive="{{ image_label_position_directive }}" data-label-legacy-directive-pattern="{{ image_label_legacy_directive_pattern }}" data-processing-page-url="{{ url_for('indi_allsky.image_processing_view') }}" data-processing-endpoint-url="{{ url_for('indi_allsky.js_image_processing_view') }}" class="tw:relative tw:bg-black tw:rounded-[var(--radius-box)] tw:shadow-sm" style="background-color: #071321;" tabindex="0" aria-label="Image composition preview. Drag the label block or an overlay to position it freely." aria-describedby="IMAGE_LABEL_TEMPLATE-preview-help">
+                                    <img id="IMAGE_LABEL_TEMPLATE-rendered" class="tw:block tw:h-auto tw:w-full" alt="Production-rendered image composition preview" style="display:none;" />
+                                    <span id="IMAGE_LABEL_TEMPLATE-position-guide" aria-hidden="true" style="position:absolute; left:2%; top:98%; width:14px; height:14px; border:2px solid #fff; border-radius:50%; background:rgba(14,165,233,.9); box-shadow:0 0 0 3px rgba(14,165,233,.25); transform:translate(-50%,-50%); pointer-events:none; z-index:10;"></span>
+                                </div>
                             </div>
                             <div id="IMAGE_LABEL_TEMPLATE-render-status" class="tw:text-xs tw:text-base-content/60" role="status" aria-live="polite">Loading example all-sky image…</div>
                         </div>
-                        <div class="tw:flex tw:flex-col tw:gap-3">
+                        <div id="IMAGE_LABEL_TEMPLATE-preview-controls" class="tw:flex tw:flex-col tw:gap-3">
                             <div class="tw:rounded-[var(--radius-box)] tw:bg-base-200/60 tw:p-3 tw:flex tw:flex-col tw:gap-2">
                                 <div class="tw:flex tw:items-center tw:justify-between tw:gap-2">
                                     <span class="tw:text-xs tw:font-semibold tw:text-base-content">Label position</span>
@@ -186,7 +207,7 @@
                     </div>
                     <div class="tw:flex tw:flex-col tw:gap-1 tw:md:col-span-2">
                         <span class="tw:text-xs tw:font-bold tw:uppercase tw:tracking-wider tw:text-base-content/80">{{ form_config.IMAGE_LABEL_TEMPLATE.label.text }}</span>
-                        {{ form_config.IMAGE_LABEL_TEMPLATE(class='tw:textarea tw:textarea-bordered tw:bg-base-100 tw:text-base-content tw:w-full tw:text-xs tw:font-mono', rows='5', spellcheck='true', autocapitalize='off', autocomplete='off', aria_describedby='IMAGE_LABEL_TEMPLATE-validation') }}
+                        {{ form_config.IMAGE_LABEL_TEMPLATE(class='tw:textarea tw:textarea-bordered tw:bg-base-100 tw:text-base-content tw:w-full tw:text-xs tw:font-mono', rows='28', spellcheck='true', autocapitalize='off', autocomplete='off', aria_describedby='IMAGE_LABEL_TEMPLATE-validation') }}
                         <span class="tw:text-[0.625rem] tw:text-base-content/40">Image-label template using Python format syntax. See the Image Labels wiki for available variables.</span>
                         <div id="IMAGE_LABEL_TEMPLATE-error" class="tw:text-error tw:text-xs tw:mt-1" style="display: none;"></div>
                         <div id="IMAGE_LABEL_TEMPLATE-validation" class="tw:text-xs tw:mt-1" role="status" aria-live="polite"></div>

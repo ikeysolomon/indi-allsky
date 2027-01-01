@@ -211,6 +211,18 @@ test('a template containing only the position directive passes the syntax check'
     assert.doesNotMatch(get('IMAGE_LABEL_TEMPLATE-validation').textContent, /unmatched|malformed|opening brace/);
 });
 
+test('valid format specifiers stay quiet while malformed placeholders are still reported', () => {
+    const page = createLabelPage(
+        '{timestamp:%Y.%m.%d %H:%M:%S}\n{latitude:+0.0f}\n{cloudiness_index:s}\n{sensor_user_51:0.1f}'
+    );
+    const validation = page.get('IMAGE_LABEL_TEMPLATE-validation');
+    assert.match(validation.textContent, /^Template syntax check only/);
+
+    page.field.value = 'Good {temp:0.1f}\nBad {temp';
+    page.field.dispatch('input');
+    assert.match(validation.textContent, /Line 2: opening brace has no matching closing brace/);
+});
+
 test('extremely long single-line templates pause syntax checking without truncating the saved field', () => {
     const longTemplate = 'Weather '.repeat(2000);
     const {field, get} = createLabelPage(longTemplate);
@@ -397,6 +409,8 @@ function createPreviewPage() {
     const logoYField = new FakeElement();
     logoYField.id = 'LOGO_OVERLAY_Y';
     logoYField.value = '0';
+    const groupsDisabledField = new FakeElement();
+    groupsDisabledField.id = 'IMAGE_LABEL_GROUPS_DISABLED';
     const canvas = new FakeElement();
     canvas.dataset = {
         processingPageUrl: '/processing',
@@ -419,6 +433,8 @@ function createPreviewPage() {
         ['IMAGE_LABEL_TEMPLATE-render-status', status],
         ['COUNTRY_FLAG', flagField],
         ['nav-overlays', panel],
+        ['csrf_token', Object.assign(new FakeElement(), {value: 'test-token'})],
+        ['IMAGE_LABEL_GROUPS_DISABLED', groupsDisabledField],
         ['COUNTRY_FLAG_X', Object.assign(new FakeElement(), {value: '60'})],
         ['COUNTRY_FLAG_Y', Object.assign(new FakeElement(), {value: '10'})],
         ['LOGO_OVERLAY_X', logoXField],
@@ -444,7 +460,7 @@ function createPreviewPage() {
         createElement: () => new FakeElement(),
         querySelectorAll: selector => (
             selector === 'input[id], select[id], textarea[id]'
-                ? [field, flagField, flagPositionField, logoXField, logoYField,
+                ? [field, groupsDisabledField, flagField, flagPositionField, logoXField, logoYField,
                     ids.get('LIGHTGRAPH_OVERLAY__OFFSET_X'), ids.get('LIGHTGRAPH_OVERLAY__Y')]
                 : []
         ),
@@ -464,6 +480,7 @@ function createPreviewPage() {
         if (url === '/processing') return pageResponse.promise;
         assert.equal(url, '/preview');
         assert.equal(options.method, 'POST');
+        assert.equal(options.headers['X-CSRFToken'], 'test-token', 'the server rejects POSTs without the token');
         const requestPayload = JSON.parse(options.body);
         if (requestPayload.FLAG_CACHE_STATUS_ONLY) {
             statusCheckCount += 1;
@@ -474,8 +491,9 @@ function createPreviewPage() {
         lastPayload = requestPayload;
         if (postCount === 1) return firstPost.promise;
         if (failNextPost) {
+            const failure = failNextPost;
             failNextPost = false;
-            return Promise.resolve({ok: false, json: async () => ({message: 'test render failure'})});
+            return Promise.resolve(failure);
         }
         return Promise.resolve({
             ok: true,
@@ -505,12 +523,14 @@ function createPreviewPage() {
     vm.runInNewContext(tabsSource, context);
 
     return {
-        field, flagField, flagPositionField, canvas, image, status, timers, pageResponse, firstPost,
+        field, groupsDisabledField, flagField, flagPositionField, canvas, image, status, timers, pageResponse, firstPost,
         get lastPayload() { return lastPayload; },
         get postCount() { return postCount; },
         get statusCheckCount() { return statusCheckCount; },
         get statusCheckPayload() { return statusCheckPayload; },
-        failNextPost() { failNextPost = true; },
+        failNextPost(response = {ok: false, json: async () => ({message: 'test render failure'})}) {
+            failNextPost = response;
+        },
         getFieldValue(id) { return ids.get(id)?.value; },
         setFieldValue(id, value) { const target = ids.get(id); if (target) target.value = String(value); },
         runPendingTimer() {
@@ -562,6 +582,42 @@ test('a failed refresh keeps the last successful composition preview visible', a
     assert.equal(page.image.src, 'data:image/jpeg;base64,last-good-image');
     assert.equal(page.image.style.display, 'block');
     assert.match(page.status.textContent, /test render failure/);
+});
+
+test('preview failures explain HTML error pages and field validation errors', async () => {
+    const page = createPreviewPage();
+    page.field.dispatch('input');
+    page.pageResponse.resolve({ok: true, text: async () => '<form></form>'});
+    await flushPromises();
+    page.runPendingTimer();
+    await flushPromises();
+    page.firstPost.resolve({
+        ok: false,
+        status: 400,
+        json: async () => JSON.parse('<!doctype html>'),
+    });
+    await flushPromises();
+    assert.match(page.status.textContent, /unexpected server response \(HTTP 400\)/);
+
+    page.failNextPost({
+        ok: false,
+        status: 400,
+        json: async () => ({IMAGE_ROTATE_ANGLE: ['Invalid angle'], form_global: ['Please fix the errors above']}),
+    });
+    page.field.dispatch('input');
+    page.runPendingTimer();
+    await flushPromises();
+    assert.match(page.status.textContent, /IMAGE_ROTATE_ANGLE: Invalid angle$/);
+});
+
+test('hiding a text group rerenders the preview with the unsaved selection', async () => {
+    const page = createPreviewPage();
+    page.pageResponse.resolve({ok: true, text: async () => '<form></form>'});
+    page.setFieldValue('IMAGE_LABEL_GROUPS_DISABLED', '1');
+    page.groupsDisabledField.dispatch('change');
+    page.runPendingTimer();
+    await flushPromises();
+    assert.equal(page.lastPayload.IMAGE_LABEL_GROUPS_DISABLED, '1');
 });
 
 test('dragging an overlay cannot overlap another and shows visual collision feedback', async () => {
@@ -1212,7 +1268,7 @@ function createLabelGroupVisibilityControls(template, disabled = '') {
     templateField.value = template;
     const disabledField = new GroupElement('input');
     disabledField.value = disabled;
-    const toolbar = new GroupElement('div');
+    const previewControls = new GroupElement('div');
     const form = {
         querySelector(selector) {
             if (selector === '[name="IMAGE_LABEL_TEMPLATE"]') return templateField;
@@ -1227,10 +1283,10 @@ function createLabelGroupVisibilityControls(template, disabled = '') {
     assert.ok(groupHelpersStart >= 0 && groupHelpersEnd > groupHelpersStart, 'Expected shared text-group mapping');
     vm.runInNewContext(compositionSource.slice(groupHelpersStart, groupHelpersEnd), {window});
     vm.runInNewContext(controlsSource.slice(sourceStart, sourceEnd), {
-        document, form, toolbar, Event: FakeEvent, window,
+        document, form, previewControls, Event: FakeEvent, window,
     });
 
-    const panel = toolbar.children[0];
+    const panel = previewControls.children[0];
     const controls = () => panel.children.filter(child => child.dataset.labelGroupControl);
     const checkboxes = () => controls().map(label => label.children[1]);
     return {disabledField, controls, checkboxes};

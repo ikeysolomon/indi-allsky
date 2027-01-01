@@ -3269,12 +3269,12 @@ class ImageProcessor(object):
             if group_index not in disabled_groups:
                 filtered_lines.extend(group_lines)
             else:
-                # Retain the #xy boundary so later rendered group IDs remain
-                # stable when an earlier group is hidden. The directive draws
-                # no text by itself, but keeps drag-to-template mapping intact.
+                # Directives draw no text. Retain #xy so later group IDs stay
+                # stable, and size/color/anchor because they carry over to the
+                # groups that follow.
                 filtered_lines.extend(
                     line for line in group_lines
-                    if re.match(r'^\s*#\s*xy\s*:', line, re.IGNORECASE)
+                    if line.lstrip().startswith('#')
                 )
 
         return '\n'.join(filtered_lines)

@@ -456,6 +456,7 @@
         }
 
         const previewOnlyFields = new Set([
+            'IMAGE_LABEL_GROUPS_DISABLED',
             'ORB_PROPERTIES__MODE', 'ORB_PROPERTIES__RADIUS', 'ORB_PROPERTIES__AZ_OFFSET',
             'ORB_PROPERTIES__RETROGRADE', 'ORB_PROPERTIES__SUN_COLOR', 'ORB_PROPERTIES__MOON_COLOR',
             'ORB_PROPERTIES__SUN_ENABLE', 'ORB_PROPERTIES__MOON_ENABLE',
@@ -532,6 +533,46 @@
             return payload;
         }
 
+        function postToPreviewEndpoint(payload, signal) {
+            // jQuery adds the CSRF token to its own requests only; fetch() needs it explicitly.
+            const csrfField = document.getElementById('csrf_token');
+            return fetch(endpointUrl, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': csrfField ? csrfField.value : ''
+                },
+                body: JSON.stringify(payload),
+                signal: signal
+            });
+        }
+
+        async function readPreviewResult(response) {
+            try {
+                return await response.json();
+            } catch (error) {
+                if (error.name === 'AbortError') throw error;
+                // CSRF, login and server failures are returned as HTML pages.
+                throw new Error('unexpected server response (HTTP ' + response.status
+                    + '). Reload the page and try again.');
+            }
+        }
+
+        function describePreviewFailure(result) {
+            if (result.message) return result.message;
+            // Form validation failures are returned as {FIELD: [messages]}.
+            const fieldErrors = Object.entries(result).filter(function(entry) {
+                return entry[0] !== 'form_global' && Array.isArray(entry[1]) && entry[1].length;
+            });
+            if (fieldErrors.length) {
+                return fieldErrors.map(function(entry) {
+                    return entry[0] + ': ' + entry[1][0];
+                }).join('; ');
+            }
+            return 'No example preview image is available';
+        }
+
         function isPreviewTabActive() {
             const panel = document.getElementById('nav-overlays');
             return Boolean(panel && panel.classList.contains('active') && panel.style.display !== 'none');
@@ -572,19 +613,13 @@
                     status.textContent = 'Preview is up to date.';
                     return;
                 }
-                const response = await fetch(endpointUrl, {
-                    method: 'POST',
-                    credentials: 'same-origin',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload),
-                    signal: controller.signal
-                });
-                const result = await response.json();
+                const response = await postToPreviewEndpoint(payload, controller.signal);
+                const result = await readPreviewResult(response);
                 // A newer configuration always wins, even if its debounced render
                 // has not started yet.
                 if (revision !== configurationRevision || sequence !== requestSequence) return;
                 if (!response.ok || !result.image_b64) {
-                    throw new Error(result.message || 'No example preview image is available');
+                    throw new Error(describePreviewFailure(result));
                 }
                 const overlayBounds = Object.assign(
                     {},
@@ -596,6 +631,7 @@
                 image.labelPositionImageDimensions = result.label_position_image_dimensions || null;
                 image.src = 'data:image/jpeg;base64,' + result.image_b64;
                 image.style.display = 'block';
+                canvas.classList.add('has-preview');
                 updateOverlayHandles(overlayBounds);
                 image.style.opacity = '1';
                 const sourceLabel = 'Example all-sky image';
@@ -656,15 +692,10 @@
 
                 // Poll only cache readiness. Do not repeatedly run the expensive
                 // production image pipeline while the background download retries.
-                fetch(endpointUrl, {
-                    method: 'POST',
-                    credentials: 'same-origin',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        FLAG_CACHE_STATUS_ONLY: true,
-                        CAMERA_ID: cameraId,
-                        COUNTRY_FLAG: country
-                    })
+                postToPreviewEndpoint({
+                    FLAG_CACHE_STATUS_ONLY: true,
+                    CAMERA_ID: cameraId,
+                    COUNTRY_FLAG: country
                 }).then(async function(response) {
                     if (!response.ok) throw new Error('Unable to check country flag cache');
                     return response.json();

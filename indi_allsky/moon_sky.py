@@ -121,9 +121,10 @@ class MoonSkyGuide:
         logger.info('Moon position locked: sensor correction=(%.1f, %.1f)', *offset)
 
     def is_aligned(self, i_ref, latitude=None, longitude=None):
+        # User-edited geometry is not proof that the camera has been aligned.
+        # Require an explicit saved alignment record before using ephemeris guidance.
         if not has_saved_alignment(self.config):
-            # Settings without a record are the user's own; never re-solve over them.
-            return has_user_settings(self.config)
+            return False
         saved = self.config.get('VIRTUALSKY', {}).get('ALIGNMENT', {})
         if saved.get('pipeline') != pipelineSignature(self.config):
             return False
@@ -158,6 +159,12 @@ class MoonSkyGuide:
             return
         self._retry_after = time.monotonic() + self.retry_seconds
         saved = self.config.get('VIRTUALSKY', {}).get('ALIGNMENT', {})
+        if not saved and has_user_settings(self.config):
+            logger.warning(
+                'Moon compositing requires a saved VirtualSky alignment; '
+                'existing manual settings are preserved. Save or recalibrate VirtualSky first'
+            )
+            return
         if saved and saved.get('source') != 'automatic':
             logger.warning('Saved VirtualSky alignment does not match this image; '
                            'keeping it. Re-save VirtualSky to enable Moon compositing')

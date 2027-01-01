@@ -1870,6 +1870,16 @@ class ImageProcessor(object):
         ):
             self._moon_clahe_source = None
             return
+        if (
+            self.config.get('IMAGE_STACK_MOONMODE')
+            and self.config.get('IMAGE_STACK_COUNT', 1) > 1
+        ):
+            self._moon_clahe_source = None
+            logger.warning(
+                'Moon composite skipped: Moon Mode image stacking is enabled; '
+                'lunar replacement is only safe on an individual sky frame'
+            )
+            return
         from .moon import blend, find_moon, find_footprint, reported_exposure, exposure_matches
         from astropy.io import fits
         from types import SimpleNamespace

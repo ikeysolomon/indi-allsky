@@ -48,6 +48,29 @@ def lunar_patch(color=False):
     return cv2.cvtColor(patch, cv2.COLOR_GRAY2BGR) if color else patch
 
 
+def test_moon_composite_is_skipped_when_moon_mode_stacking_is_enabled(caplog):
+    image_processor_class = isolated_class(
+        'processing.py', 'ImageProcessor', {'composite_moon'},
+        {'constants': constants, 'logger': logging.getLogger('indi_allsky')},
+    )
+    processor = image_processor_class.__new__(image_processor_class)
+    processor.config = {
+        'MOON_COMPOSITE': {'ENABLE': True},
+        'IMAGE_STACK_MOONMODE': True,
+        'IMAGE_STACK_COUNT': 3,
+    }
+    processor.night_av = {
+        constants.NIGHT_NIGHT: 1,
+        constants.NIGHT_MOONMODE: 1,
+    }
+    processor._moon_clahe_source = object()
+
+    processor.composite_moon({}, SimpleNamespace())
+
+    assert processor._moon_clahe_source is None
+    assert 'only safe on an individual sky frame' in caplog.text
+
+
 @pytest.mark.parametrize('color', [False, True])
 @pytest.mark.parametrize('phase', ['full', 'half', 'crescent'])
 @pytest.mark.parametrize('long_peak', [235, 255])

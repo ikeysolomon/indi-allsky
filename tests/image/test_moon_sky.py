@@ -202,8 +202,11 @@ def test_automatic_solve_never_replaces_user_settings(monkeypatch, kind):
         cfg['VIRTUALSKY']['ALIGNMENT']['source'] = 'automatic'
     solve = mock.Mock(return_value=solved())
     monkeypatch.setattr(moon_sky.IndiAllSkyLensSolver, 'solve', solve)
-    MoonSkyGuide(cfg).align_first_image(numpy.zeros((240, 320), numpy.uint8), reference(), 40.1, -75.4, mock.Mock())
+    guide = MoonSkyGuide(cfg)
+    guide.align_first_image(numpy.zeros((240, 320), numpy.uint8), reference(), 40.1, -75.4, mock.Mock())
     assert solve.call_count == (1 if kind in ('untouched', 'stale-automatic') else 0)
+    if kind == 'unrecorded':
+        assert not guide.is_aligned(reference())
 
 
 @pytest.mark.parametrize('date_obs', ['2026-10-24T10:00:00Z', '2026-10-24T10:00:00', '2026-10-24T20:00:00+10:00', None])

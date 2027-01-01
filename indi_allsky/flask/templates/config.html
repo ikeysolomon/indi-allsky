@@ -3,9 +3,9 @@
 {% block title %}{{ website_title }}: {{ page_title }}{% endblock %}
 
 {% block head %}
-<script defer src="{{ url_for('indi_allsky.static', filename='js/sensor-slots.js') }}"></script>
-<script defer src="{{ url_for('indi_allsky.static', filename='js/indi-allsky-composition-preview.js') }}"></script>
-<script defer src="{{ url_for('indi_allsky.static', filename='js/indi-allsky-tabs.js') }}"></script>
+<script defer src="{{ versioned_static('js/sensor-slots.js') }}"></script>
+<script defer src="{{ versioned_static('js/indi-allsky-composition-preview.js') }}"></script>
+<script defer src="{{ versioned_static('js/indi-allsky-tabs.js') }}"></script>
 <script type="text/javascript">
 var camera_id = {{ camera_id }};
 </script>

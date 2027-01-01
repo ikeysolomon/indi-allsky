@@ -80,7 +80,7 @@
         [zoomOut, zoomReset, zoomIn].forEach(function(button) {
             button.classList.add('tw:join-item');
         });
-        const openFullSize = makeButton(toolbar, 'Open full size', 'Open the production-rendered preview at full size in a new tab', async function() {
+        const previewFullSize = makeButton(toolbar, 'Preview at full size', 'Preview the rendered image at full size in a new tab (view only)', async function() {
             // Browsers block top-level navigation to data: URLs, so open a Blob URL.
             const image = await fetch(renderedImage.src);
             const url = URL.createObjectURL(await image.blob());
@@ -114,7 +114,7 @@
             zoomOut.disabled = !ready || zoom <= MIN_ZOOM;
             zoomReset.disabled = !ready;
             zoomIn.disabled = !ready || zoom >= MAX_ZOOM;
-            openFullSize.disabled = !ready;
+            previewFullSize.disabled = !ready;
         }
         renderedImage.addEventListener('load', updateToolbar);
         updateToolbar();

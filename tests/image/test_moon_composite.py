@@ -815,7 +815,7 @@ def test_fits_roi_composite_reuses_normal_decoder(tmp_path, mode, bits, sensor_s
         # Exercise real ImageData properties and prove the calibrated buffer is
         # the one consumed by the guided ROI path.
         assert short_ref.camera_id == 7
-        short_ref.hdulist[0].data[60, 60] = 181
+        short_ref.hdulist[0].data[..., 60, 60] = 181
 
     processor._calibrate = mock.Mock(side_effect=calibrate_short_frame)
     processor.config = {'MOON_COMPOSITE': {'ENABLE': True}}
@@ -873,7 +873,7 @@ def test_fits_roi_composite_reuses_normal_decoder(tmp_path, mode, bits, sensor_s
 
     def decode_roi(ref):
         decoded_shapes.append(ref.hdulist[0].data.shape[-2:])
-        assert ref.hdulist[0].data[40, 40] == 181
+        assert numpy.all(ref.hdulist[0].data[..., 40, 40] == 181)
         return decoder(ref)
 
     with mock.patch('astropy.io.fits.open', side_effect=open_short), mock.patch.object(processor, '_debayer', side_effect=decode_roi):

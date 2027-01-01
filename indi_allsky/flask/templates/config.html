@@ -954,6 +954,14 @@ Array.from({{ form_config.sensor_letters|tojson }}).forEach(sensorSlot => {
 });
 updateWindSpeedSensorVisibility();
 
+function errorFieldLabel(key, input) {
+    // Some settings use a <span> title beside their error message instead of a <label>
+    var text = $("label[for='" + key + "']").first().text().trim() ||
+        input.closest('.tw\\:flex, .tw\\:grid, div').find('label').first().text().trim() ||
+        $('#' + key + '-error').siblings('span').first().text().trim();
+    return text.replace(/\s*\(required when enabled\)$/, '') || key;
+}
+
 // Validation can fail for controls hidden by the current selections; reveal them
 // before focusing the first error so the user can see and correct the offending value.
 function revealErroredFields(errors) {
@@ -1062,10 +1070,7 @@ $('#form_config').on('submit', function() {
             Object.keys(errors).forEach((key) => {
                 if (key === 'form_global' || !fields[key]) return;
 
-                var labelText = $("label[for='" + key + "']").first().text().trim() ||
-                    fields[key].input.closest('.tw\\:flex, .tw\\:grid, div').find('label').first().text().trim() ||
-                    key;
-                errorFieldNames.push(labelText);
+                errorFieldNames.push(errorFieldLabel(key, fields[key].input));
 
                 // Red outline
                 fields[key].input.addClass('tw:input-error tw:select-error tw:toggle-error');

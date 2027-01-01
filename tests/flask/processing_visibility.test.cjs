@@ -17,6 +17,21 @@ function extractFunction(name) {
     return match;
 }
 
+test('save errors name span-titled fields instead of their field ID', () => {
+    const key = 'TEMP_SENSOR__CLOUDINESS_INDEX_STARS_CLEAR_COUNT';
+    let title = 'Clear-Night Reference Star Count(s) (required when enabled)';
+    const text = value => ({ first: () => ({ text: () => value }) });
+    const $ = selector => (selector.startsWith('label')
+        ? text('')
+        : { siblings: () => text(title) });
+    const input = { closest: () => ({ find: () => text('') }) };
+    const label = vm.runInNewContext(`(${extractFunction('errorFieldLabel')[0]})`, { $ });
+
+    assert.equal(label(key, input), 'Clear-Night Reference Star Count(s)');
+    title = '';
+    assert.equal(label(key, input), key);
+});
+
 test('all sensor slots share GPIO I2C address handling', () => {
     const elements = new Map();
     const $ = selector => {

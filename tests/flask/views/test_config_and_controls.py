@@ -921,6 +921,29 @@ def test_ajax_config_view_asi676mc_check(flask_app, config_db):
                 assert 'IMAGE_ASI676MC_REPAIR__ENABLE' in data
 
 
+def test_config_page_provides_csrf_token_accepted_by_preview_endpoint(flask_app, config_db):
+    """The composition preview and logo upload use fetch(), which reads this hidden field."""
+    client = flask_app.test_client()
+    url = '/indi-allsky/js/processing'
+    with patch.dict(flask_app.config, {'LOGIN_DISABLED': True, 'WTF_CSRF_ENABLED': True}):
+        with patch('indi_allsky.flask.views.current_user') as mock_user:
+            mock_user.is_admin = True
+            mock_user.username = 'admin'
+            page_html = client.get('/indi-allsky/config?camera_id=1').get_data(as_text=True)
+        config_form = page_html.split('<form id="form_config"', 1)[1]
+        token = re.search(r'<input id="csrf_token"[^>]*value="([^"]+)"', config_form)
+        assert token
+
+        payload = {'FLAG_CACHE_STATUS_ONLY': True, 'CAMERA_ID': 1, 'COUNTRY_FLAG': 'invalid'}
+        rejected = client.post(url, json=payload)
+        assert rejected.status_code == 400
+        assert 'CSRF token is missing' in rejected.get_data(as_text=True)
+
+        # With the token, the request reaches the view and gets its JSON response.
+        accepted = client.post(url, json=payload, headers={'X-CSRFToken': token.group(1)})
+        assert accepted.get_json() == {'ready': False}
+
+
 def test_ajax_config_view_success_and_reload(flask_app, config_db):
     client = flask_app.test_client()
     valid_payload = get_base_payload()

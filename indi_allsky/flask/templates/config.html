@@ -15,6 +15,7 @@ var camera_id = {{ camera_id }};
 <div class="tw:container tw:mx-auto tw:px-4 tw:py-6">
 
 <form id="form_config" onSubmit="return false;" autocomplete="off" novalidate>
+{{ form_config.csrf_token }}
 
 <nav class="tw:mb-6">
   <div class="tw:flex tw:flex-wrap tw:gap-2 tw:bg-base-200 tw:p-2.5 tw:rounded-[var(--radius-box)] tw:border tw:border-base-300 tw:shadow-sm" id="nav-tab" role="tablist">

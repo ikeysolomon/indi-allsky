@@ -229,6 +229,9 @@ def test_get_image_label_independent_group_visibility(ol_processor):
     hidden_first_without_preamble = ip.get_image_label(i_ref, [], {})
     assert 'First positioned group' not in hidden_first_without_preamble
     assert 'Second positioned group' in hidden_first_without_preamble
+    # Size and color carry over to later groups, so hiding one must keep them.
+    assert '# size:30' in hidden_first_without_preamble
+    assert '# color:10,20,30' in hidden_first_without_preamble
 
 
 def test_get_image_label_variations(ol_processor):

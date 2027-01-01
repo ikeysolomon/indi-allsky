@@ -593,6 +593,24 @@ def test_json_image_processing_view_extended(flask_app, system_db):
                 assert overlay_request_seen['username'] == 'saved-user'
                 assert overlay_request_seen['password'] == 'saved-secret'
 
+        # Unsaved text-group visibility must reach the preview renderer.
+        for disabled, expected_groups in (('', {'text_1', 'text_2'}), ('0', {'text_2'})):
+            group_payload = dict(
+                payload,
+                OVERLAY_PREVIEW=True,
+                RUN_DETECTION=False,
+                IMAGE_LABEL_SYSTEM='opencv',
+                IMAGE_LABEL_TEMPLATE='# xy:15,15\nFirst\n# xy:15,200\nSecond',
+                IMAGE_LABEL_GROUPS_DISABLED=disabled,
+            )
+            with flask_app.test_request_context(method='POST', json=group_payload):
+                view = JsonImageProcessingView()
+                login_user(user)
+                with patch.object(IndiAllskyImageProcessingForm, 'validate', _always_valid):
+                    res = view.dispatch_request()
+                    assert res.status_code == 200
+                    assert set(res.get_json()['overlay_bounds']['label_groups']) == expected_groups
+
 
 def test_notification_and_user_info_views_extended(flask_app, system_db):
     """Test AjaxNotificationView non-auth/invalid method/ack NoResultFound and AjaxUserInfoView non-POST and password verify fail."""

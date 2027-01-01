@@ -1893,14 +1893,55 @@ class ImageProcessor(object):
                 raise ValueError('short and long cameras differ')
             if not 0 < frame['exposure'] < i_ref.exposure:
                 raise ValueError('moon exposure is not shorter than sky exposure')
-            # Predict before reading pixels; only read/debayer the lunar neighbourhood.
+            # Establish that the long exposure contains a usable lunar footprint
+            # before opening or reading any pixels from the short exposure.
+            long_header = i_ref.hdulist[0].header
+            expected = expected_radius = None
+            offset_x = offset_y = 0
+            long_sensor = i_ref.hdulist[0].data
+            if guide is not None:
+                long_frame = {
+                    'exposure': i_ref.exposure, 'exp_time': i_ref.exp_date.timestamp(),
+                    'exp_elapsed': i_ref.exp_elapsed,
+                }
+                offset_x, offset_y, right, bottom = guide.search_region(
+                    long_frame, i_ref, long_header,
+                    self.position_av[constants.POSITION_LATITUDE],
+                    self.position_av[constants.POSITION_LONGITUDE],
+                    self.position_av[constants.POSITION_ELEVATION],
+                )
+                expected, expected_radius = guide.expected_position, guide.expected_radius
+                long_sensor = long_sensor[..., offset_y:bottom, offset_x:right]
+            if int(long_header['BITPIX']) != 8:
+                long_sensor = numpy.right_shift(long_sensor, self.max_bit_depth - 8).astype(numpy.uint8)
+            local_expected = None if expected is None else (expected[0] - offset_x, expected[1] - offset_y)
+            try:
+                roi, replacement_mask = find_footprint(long_sensor, local_expected, expected_radius)
+            except ValueError as e:
+                if guide is None:
+                    raise
+                logger.info('Long Moon footprint not enclosed (%s); expanding search once to configured maximum margin', e)
+                offset_x, offset_y, right, bottom = guide.search_region(
+                    long_frame, i_ref, long_header,
+                    self.position_av[constants.POSITION_LATITUDE],
+                    self.position_av[constants.POSITION_LONGITUDE],
+                    self.position_av[constants.POSITION_ELEVATION],
+                    expanded=True,
+                )
+                expected, expected_radius = guide.expected_position, guide.expected_radius
+                long_sensor = i_ref.hdulist[0].data[..., offset_y:bottom, offset_x:right]
+                if int(long_header['BITPIX']) != 8:
+                    long_sensor = numpy.right_shift(long_sensor, self.max_bit_depth - 8).astype(numpy.uint8)
+                local_expected = (expected[0] - offset_x, expected[1] - offset_y)
+                roi, replacement_mask = find_footprint(long_sensor, local_expected, expected_radius)
+
+            # Only now inspect the short FITS frame and perform its calibration.
             with fits.open(frame['filename'], memmap=False) as hdulist:
                 hdu = hdulist[0]
                 if hdu.shape != i_ref.hdulist[0].data.shape:
                     raise ValueError('short and long sensor geometry differ')
-                if hdu.header.get('BAYERPAT') != i_ref.hdulist[0].header.get('BAYERPAT'):
+                if hdu.header.get('BAYERPAT') != long_header.get('BAYERPAT'):
                     raise ValueError('short and long Bayer patterns differ')
-                long_header = i_ref.hdulist[0].header
                 for key, default in (
                     ('BITPIX', None), ('XBAYROFF', 0), ('YBAYROFF', 0),
                     ('XORGSUBF', 0), ('YORGSUBF', 0), ('ROWORDER', 'unset'),
@@ -1910,10 +1951,6 @@ class ImageProcessor(object):
                 if not exposure_matches(reported_exposure(hdu.header), frame['exposure']):
                     raise ValueError('short FITS EXPTIME/EXPOSURE is missing or differs from the request; check driver metadata')
 
-                # Process the short exposure through the same camera-specific
-                # repair and dark/manual-offset calibration used for normal frames.
-                # Keep the long-frame ImageRef untouched: the two exposures have
-                # different calibration requirements.
                 short_ref = copy.copy(i_ref)
                 short_ref._hdulist = [SimpleNamespace(data=hdu.data, header=hdu.header)]
                 short_ref._exposure = float(frame['exposure'])
@@ -1924,77 +1961,39 @@ class ImageProcessor(object):
                 self._calibrate(short_ref)
                 hdu.data = short_ref.hdulist[0].data
 
-                expected = expected_radius = None
                 motion = numpy.zeros(2)
-                for attempt in range(2 if guide is not None else 1):
-                    offset_x = offset_y = 0
-                    if guide is not None:
-                        long_frame = {
-                            'exposure': i_ref.exposure, 'exp_time': i_ref.exp_date.timestamp(),
-                            'exp_elapsed': i_ref.exp_elapsed,
-                        }
-                        offset_x, offset_y, right, bottom = guide.search_region(
-                            long_frame, i_ref, long_header,
-                            self.position_av[constants.POSITION_LATITUDE],
-                            self.position_av[constants.POSITION_LONGITUDE],
-                            self.position_av[constants.POSITION_ELEVATION],
-                            expanded=bool(attempt),
-                        )
-                        expected, expected_radius = guide.expected_position, guide.expected_radius
-                    long_sensor = i_ref.hdulist[0].data
-                    if guide is not None:
-                        long_sensor = long_sensor[..., offset_y:bottom, offset_x:right]
-                    if int(long_header['BITPIX']) != 8:
-                        long_sensor = numpy.right_shift(long_sensor, self.max_bit_depth - 8).astype(numpy.uint8)
-                    local_expected = None if expected is None else (expected[0] - offset_x, expected[1] - offset_y)
-                    try:
-                        roi, replacement_mask = find_footprint(long_sensor, local_expected, expected_radius)
-                    except ValueError as e:
-                        if guide is None or attempt:
-                            raise
-                        logger.info('Long Moon footprint not enclosed (%s); expanding search once to configured maximum margin', e)
-                        continue
-                    if guide is not None:
-                        long_prediction = numpy.array(expected)
-                        guide.search_region(
-                            frame, i_ref, hdu.header,
-                            self.position_av[constants.POSITION_LATITUDE],
-                            self.position_av[constants.POSITION_LONGITUDE],
-                            self.position_av[constants.POSITION_ELEVATION],
-                            expanded=bool(attempt),
-                        )
-                        motion = numpy.array(guide.expected_position) - long_prediction
-                        if numpy.linalg.norm(motion) > expected_radius:
-                            raise ValueError('Moon moved too far between exposures for a reliable local replacement')
-                        my, mx = numpy.nonzero(replacement_mask)
-                        expected = (offset_x + roi[0] + float(mx.mean()), offset_y + roi[1] + float(my.mean()))
-                        if len(hdu.shape) == 2:
-                            sensor = hdu.data[..., offset_y:bottom, offset_x:right]
-                        else:
-                            sensor = hdu.data[..., offset_y:bottom, offset_x:right]
-                    else:
-                        sensor = hdu.data
-                    if int(hdu.header['BITPIX']) == 8:
-                        detection = sensor
-                    else:
-                        detection = numpy.right_shift(sensor, self.max_bit_depth - 8).astype(numpy.uint8)
-                    local_expected = None if expected is None else (
-                        expected[0] - offset_x + motion[0], expected[1] - offset_y + motion[1],
+                if guide is not None:
+                    long_prediction = numpy.array(expected)
+                    guide.search_region(
+                        frame, i_ref, hdu.header,
+                        self.position_av[constants.POSITION_LATITUDE],
+                        self.position_av[constants.POSITION_LONGITUDE],
+                        self.position_av[constants.POSITION_ELEVATION],
+                        expanded=bool(right > hdu.shape[-1] or bottom > hdu.shape[-2]),
                     )
-                    lunar_roi = find_moon(
-                        detection, bayer=bool(i_ref.image_bayerpat),
-                        search=roi,
-                        expected=local_expected, expected_radius=expected_radius,
-                    )
-                    if lunar_roi is None:
-                        if guide is not None and not attempt:
-                            logger.info('No short-frame Moon detail at the initial position; retrying the full bounded search')
-                            continue
-                        logger.warning('Moon composite skipped: no usable short-frame lunar detail inside the long footprint')
-                        return
-                    break
+                    motion = numpy.array(guide.expected_position) - long_prediction
+                    if numpy.linalg.norm(motion) > expected_radius:
+                        raise ValueError('Moon moved too far between exposures for a reliable local replacement')
+                    my, mx = numpy.nonzero(replacement_mask)
+                    expected = (offset_x + roi[0] + float(mx.mean()), offset_y + roi[1] + float(my.mean()))
+                    sensor = hdu.data[..., offset_y:bottom, offset_x:right]
                 else:
-                    logger.warning('Moon composite skipped: bounded search found no reliable lunar candidate')
+                    sensor = hdu.data
+
+                if int(hdu.header['BITPIX']) == 8:
+                    detection = sensor
+                else:
+                    detection = numpy.right_shift(sensor, self.max_bit_depth - 8).astype(numpy.uint8)
+                local_expected = None if expected is None else (
+                    expected[0] - offset_x + motion[0], expected[1] - offset_y + motion[1],
+                )
+                lunar_roi = find_moon(
+                    detection, bayer=bool(i_ref.image_bayerpat),
+                    search=roi,
+                    expected=local_expected, expected_radius=expected_radius,
+                )
+                if lunar_roi is None:
+                    logger.warning('Moon composite skipped: no usable short-frame lunar detail inside the long footprint')
                     return
                 x1, y1, x2, y2 = roi
                 data = sensor[y1:y2, x1:x2] if sensor.ndim == 2 else sensor[:, y1:y2, x1:x2]

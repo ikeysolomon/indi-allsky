@@ -68,6 +68,7 @@ from indi_allsky.flask.views import (
     TimelapseVideoView,
     UserInfoView,
     _image_overlay_preview_config,
+    _scale_preview_example,
 )
 from indi_allsky.flask.forms import (
     IndiAllskyConfigForm,
@@ -85,6 +86,24 @@ def _always_valid(self):
 
 def _always_invalid(self):
     return False
+
+
+@pytest.mark.parametrize('size', [(3096, 2078), (1548, 1039), (1936, 1096), (1000, 3000)])
+def test_scale_preview_example_fits_camera_frame_without_distortion(size):
+    import numpy as np
+
+    example = np.zeros((1096, 1936, 3), dtype=np.uint8)
+    example[448:648, 868:1068] = 255  # centred square
+    scaled = _scale_preview_example(example, *size)
+    assert scaled.shape[:2] == (size[1], size[0])
+
+    rows, columns = np.where(scaled[:, :, 0] > 127)
+    square_width = columns.max() - columns.min() + 1
+    square_height = rows.max() - rows.min() + 1
+    assert abs(square_width - square_height) <= 2
+    assert abs(square_width - 200 * max(size[0] / 1936, size[1] / 1096)) <= 2
+    assert abs((columns.min() + columns.max()) / 2 - size[0] / 2) <= 2
+    assert abs((rows.min() + rows.max()) / 2 - size[1] / 2) <= 2
 
 
 def test_status_latest_base_view_branches(flask_app, system_db):
@@ -610,6 +629,28 @@ def test_json_image_processing_view_extended(flask_app, system_db):
                     res = view.dispatch_request()
                     assert res.status_code == 200
                     assert set(res.get_json()['overlay_bounds']['label_groups']) == expected_groups
+
+        # The preview uses the camera's own pixel coordinates, including binning,
+        # and keeps the example's native size when the camera size is unknown.
+        for camera_size, binning, expected_size in (
+                ((3096, 2078), 1, [3096, 2078]),
+                ((3096, 2078), 2, [1548, 1039]),
+                ((None, None), 1, [1936, 1096]),
+        ):
+            system_db.width, system_db.height = camera_size
+            db.session.commit()
+            size_payload = dict(
+                payload, OVERLAY_PREVIEW=True, RUN_DETECTION=False, MOON_OVERLAY__ENABLE=True,
+                MOON_OVERLAY__X=1000, MOON_OVERLAY__Y=700, IMAGE_LABEL_SYSTEM='',
+            )
+            with flask_app.test_request_context(method='POST', json=size_payload):
+                view = JsonImageProcessingView()
+                view.indi_allsky_config['CCD_CONFIG'] = {'NIGHT': {'GAIN': 100.0, 'BINNING': binning}}
+                login_user(user)
+                with patch.object(IndiAllskyImageProcessingForm, 'validate', _always_valid):
+                    result = view.dispatch_request().get_json()
+                assert [result['image_width'], result['image_height']] == expected_size
+                assert result['overlay_bounds']['moon'][:2] == [1000, 700]
 
 
 def test_notification_and_user_info_views_extended(flask_app, system_db):

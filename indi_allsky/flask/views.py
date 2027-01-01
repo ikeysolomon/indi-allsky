@@ -231,6 +231,32 @@ def _can_save_standard_configuration():
     )
 
 
+def _scale_preview_example(image, width, height):
+    """Scale an example image to a camera frame without distorting it.
+
+    One factor is used for both axes, and the excess on the longer axis is
+    cropped evenly. Overlays rendered on the result therefore use the same pixel
+    coordinates, and the same relative size, as on a real capture.
+    """
+    import cv2
+
+    image_height, image_width = image.shape[:2]
+    if width < 1 or height < 1 or (width, height) == (image_width, image_height):
+        return image
+
+    factor = max(width / image_width, height / image_height)
+    scaled_width = max(width, round(image_width * factor))
+    scaled_height = max(height, round(image_height * factor))
+    scaled = cv2.resize(
+        image,
+        (scaled_width, scaled_height),
+        interpolation=cv2.INTER_AREA if factor < 1 else cv2.INTER_LINEAR,
+    )
+    x = (scaled_width - width) // 2
+    y = (scaled_height - height) // 2
+    return scaled[y:y + height, x:x + width]
+
+
 def _image_overlay_preview_config(config, request_data, allow_overrides):
     """Apply trusted image-overlay preview settings without leaking saved auth."""
     image_overlay = dict(config.get('IMAGE_OVERLAY', {}))
@@ -11365,7 +11391,8 @@ class JsonImageProcessingView(JsonView):
             # same production processing/composition path as a captured frame.
             exposure = 10.0
             gain = 100.0
-            binning = 1
+            # The preview is rendered with night settings.
+            binning = max(1, int(p_config.get('CCD_CONFIG', {}).get('NIGHT', {}).get('BINNING', 1)))
         else:
             try:
                 hdulist = fits.open(filename_p)
@@ -11562,15 +11589,25 @@ class JsonImageProcessingView(JsonView):
 
 
             # add image after preloading other images
-            i_ref = image_processor.add(
-                filename_p,
-                exposure,
-                gain,
-                binning,
-                datetime.now(),
-                0.0,
-                fits_entry.camera,
-            )
+            with tempfile.TemporaryDirectory() as preview_folder:
+                if overlay_preview:
+                    example_p = Path(preview_folder) / 'example.jpg'
+                    cv2.imwrite(str(example_p), _scale_preview_example(
+                        cv2.imread(str(filename_p)),
+                        int((fits_entry.camera.width or 0) / binning),
+                        int((fits_entry.camera.height or 0) / binning),
+                    ))
+                    filename_p = example_p
+
+                i_ref = image_processor.add(
+                    filename_p,
+                    exposure,
+                    gain,
+                    binning,
+                    datetime.now(),
+                    0.0,
+                    fits_entry.camera,
+                )
 
 
             image_processor.calibrate()
@@ -11741,6 +11778,7 @@ class JsonImageProcessingView(JsonView):
             )
         if overlay_preview:
             json_data['preview_source'] = 'example'
+            json_data['image_height'], json_data['image_width'] = image.shape[:2]
             json_data['message'] = 'Example all-sky image'
 
         return jsonify(json_data)

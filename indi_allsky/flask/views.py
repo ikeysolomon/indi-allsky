@@ -35,6 +35,10 @@ from ..charts import (BUILTIN_CHARTS, build_chart_data, chart_configuration, cha
                       chart_editor_context, chart_overlay_context, chart_page_context,
                       validate_chart_configuration)
 from ..sensor_slots import SENSOR_LETTERS, SENSOR_FIELDS, sensor_form_data
+from ..misol_ads1115_constants import (
+    MISOL_ADS1115_DEFAULT_I2C_ADDRESS, MISOL_ADS1115_DEFAULT_VANE_CHANNEL,
+    MISOL_ADS1115_UI_SUPPLY_CHANNEL_SUGGESTION,
+)
 from .. import dark_automation
 from ..lens_solver import IndiAllSkyLensSolver
 from ..lens_solver import parseSolverRequestValues
@@ -3634,6 +3638,11 @@ class ConfigView(FormView):
 
 
         context['config_id'] = self.indi_allsky_config_id
+        context['misol_ads1115_defaults'] = {
+            'i2cAddress': MISOL_ADS1115_DEFAULT_I2C_ADDRESS,
+            'vaneChannel': 'A{0}'.format(MISOL_ADS1115_DEFAULT_VANE_CHANNEL),
+            'supplyChannel': 'A{0}'.format(MISOL_ADS1115_UI_SUPPLY_CHANNEL_SUGGESTION),
+        }
 
 
         ### a few checks to start

@@ -104,6 +104,7 @@ indi-allsky is software used to manage a Linux-based All Sky Camera using the IN
     * MISOL WH-SP-RG (DO) tipping bucket
 * Wind Sensors
     * WH-SP-WS01 cup anemometer
+    * MISOL MS-WH-SP-WD analogue wind vane (ADS1115)
 * Waveshare Environment Sensor HAT
 * Waveshare UPS hat (e) battery monitor i2c readings
 * Generic GPIO controls

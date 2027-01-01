@@ -54,3 +54,6 @@ pytest-mock
 pytest-sugar
 pytest-asyncio
 pytest-xdist
+
+# Optional sensor packages covered by the test suite
+misol-wind-vane @ git+https://github.com/ikeysolomon/misol-wind-vane-ads1115@22aec0d72df8233c61b711fd07328b289d01f6ce ; python_version >= "3.11"

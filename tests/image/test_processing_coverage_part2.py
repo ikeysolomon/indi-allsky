@@ -335,8 +335,8 @@ def test_draw_orbs_off(proc_fixture):
     proc_fixture._image_orb_opencv(i_ref)
 
 
-def test_get_satellite_tracking_eclipsed_and_dir_error(proc_fixture):
-    """Cover lines 3832, 3838, and 3861-3863: eclipsed, low altitude, and direction IndexError."""
+def test_get_satellite_tracking_eclipsed_low_altitude_and_direction_wrap(proc_fixture):
+    """Cover eclipsed/low-altitude filtering and 359.9-degree north wraparound."""
     proc_fixture.post_init()
     proc_fixture.config['SATELLITE_TRACK'] = {
         'ENABLE': True,
@@ -358,7 +358,7 @@ def test_get_satellite_tracking_eclipsed_and_dir_error(proc_fixture):
     sat_low.eclipsed = False
     sat_low.alt = math.radians(5.0)
 
-    # Case 3: sat valid, but cardinal_directions raises IndexError (lines 3861-3863)
+    # Case 3: a valid satellite just below north wraps to the north label.
     entry_valid = MagicMock(title='SAT_VALID', line1='l1', line2='l2')
     sat_valid = MagicMock()
     sat_valid.eclipsed = False
@@ -379,14 +379,12 @@ def test_get_satellite_tracking_eclipsed_and_dir_error(proc_fixture):
         else:
             return sat_valid
 
-    proc_fixture.cardinal_directions = ['N'] * 15  # Rounding 359.9/22.5 is 16 -> IndexError!
-
     with patch('indi_allsky.processing.IndiAllSkyDbTleDataTable.query') as mock_query, \
          patch('ephem.readtle', side_effect=mock_readtle):
         mock_query.filter.return_value.order_by.return_value.limit.return_value = [entry_eclipsed, entry_low, entry_valid]
         lines = proc_fixture.get_satellite_tracking_text()
 
-    assert any('SAT_VALID Error' in l for l in lines)
+    assert any('SAT_VALID N' in l for l in lines)
 
 
 def test_stretch_no_split(proc_fixture):

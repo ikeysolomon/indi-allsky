@@ -59,7 +59,29 @@ def test_multiple_rain_gauges_keep_slots_separate_and_disable_global_aliases():
     assert math.isnan(worker.sensors_user_av[constants.SENSOR_USER_RAIN_24H])
 
 
-@pytest.mark.parametrize('failed', ['wind', 'gauge'])
+def test_wind_vane_and_rain_gauge_keep_independent_readings():
+    from indi_allsky import constants
+
+    vane = SimpleNamespace(
+        name='Vane', slot=10, METADATA=sensors.blinka_wind_direction_sensor_misol_ads1115.METADATA,
+        update=lambda: {'wind_degrees': 0.0, 'data': (0.0,)},
+    )
+    gauge = SimpleNamespace(
+        name='Gauge', slot=20, METADATA=sensors.blinka_rain_sensor_wh_sp_rg.METADATA,
+        update=lambda: {'rain_rate': 0.3, 'rain_24h': 0.6, 'data': (0.3, 0.6)},
+    )
+    worker = SimpleNamespace(sensors=[vane, gauge], sensors_user_av=Array('f', [1.0] * 110))
+
+    SensorWorker.update_sensors(worker)
+
+    assert worker.sensors_user_av[constants.SENSOR_USER_WIND_DIR] == 0.0
+    assert worker.sensors_user_av[10] == 0.0
+    assert list(worker.sensors_user_av[20:22]) == pytest.approx([0.3, 0.6])
+    assert worker.sensors_user_av[constants.SENSOR_USER_RAIN_RATE] == pytest.approx(0.3)
+    assert worker.sensors_user_av[constants.SENSOR_USER_RAIN_24H] == pytest.approx(0.6)
+
+
+@pytest.mark.parametrize('failed', [None, 'wind', 'gauge'])
 @pytest.mark.parametrize('error_type', [SensorReadException, OSError])
 def test_rain_wind_and_wet_detection_keep_independent_aliases(failed, error_type):
     from indi_allsky import constants
@@ -78,18 +100,25 @@ def test_rain_wind_and_wet_detection_keep_independent_aliases(failed, error_type
                         update=update('wind', {'wind_speed': 2.5, 'data': (2.5,)})),
         SimpleNamespace(name='gauge', slot=30, METADATA=sensors.blinka_rain_sensor_wh_sp_rg.METADATA,
                         update=update('gauge', {'rain_rate': 0.3, 'rain_24h': 0.6, 'data': (0.3, 0.6)})),
+        SimpleNamespace(name='vane', slot=40, METADATA=sensors.blinka_wind_direction_sensor_misol_ads1115.METADATA,
+                        update=update('vane', {'wind_degrees': 90.0, 'data': (90.0,)})),
     ]
     worker = SimpleNamespace(sensors=devices, sensors_user_av=Array('f', [0.0] * 120))
 
     SensorWorker.update_sensors(worker)
 
     assert worker.sensors_user_av[constants.SENSOR_USER_RAIN] == 1
+    assert worker.sensors_user_av[constants.SENSOR_USER_WIND_DIR] == 90.0
+    assert worker.sensors_user_av[40] == 90.0
     wind = worker.sensors_user_av[constants.SENSOR_USER_WIND_SPEED]
     rate = worker.sensors_user_av[constants.SENSOR_USER_RAIN_RATE]
     total = worker.sensors_user_av[constants.SENSOR_USER_RAIN_24H]
     if failed == 'wind':
         assert math.isnan(wind)
         assert (rate, total) == pytest.approx((0.3, 0.6))
-    else:
+    elif failed == 'gauge':
         assert wind == pytest.approx(2.5)
         assert math.isnan(rate) and math.isnan(total)
+    else:
+        assert wind == pytest.approx(2.5)
+        assert (rate, total) == pytest.approx((0.3, 0.6))

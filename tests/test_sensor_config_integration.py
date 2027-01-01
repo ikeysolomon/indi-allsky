@@ -17,6 +17,7 @@ import psutil
 import pytest
 
 from indi_allsky import asi676mc, constants, sensor_slots
+from indi_allsky import misol_ads1115_constants
 from indi_allsky.devices import sensors
 from indi_allsky.devices.exceptions import DeviceControlException, SensorException
 from indi_allsky.exceptions import ConfigSaveException
@@ -52,6 +53,8 @@ def config_endpoint(monkeypatch, tmp_path):
         isinstance(node, ast.ImportFrom) and node.level == 1 and node.module in (None, 'models')
     )]
     namespace.update(__package__='indi_allsky.flask')
+    namespace.update({name: value for name, value in vars(misol_ads1115_constants).items()
+                      if name.startswith('MISOL_ADS1115_')})
     execute(forms.body, namespace)
     namespace.update(
         SENSOR_DEFAULTS=sensor_slots.SENSOR_DEFAULTS, SENSOR_LETTERS=sensor_slots.SENSOR_LETTERS,
@@ -102,15 +105,18 @@ def config_endpoint(monkeypatch, tmp_path):
         db.session.commit()
 
         def context():
-            view = namespace['ConfigView']()
-            view.indi_allsky_config = Config().config
-            view.indi_allsky_config_id = 1
-            view.camera = SimpleNamespace(minGain=0, maxGain=100, minBinning=1,
-                                          maxBinning=4, minExposure=0.001, maxExposure=120)
-            view.latest_image_entry = None
-            view.validate_longitude_timezone = lambda: True
-            view._miscDb = SimpleNamespace(getState=lambda name: None)
-            return view.get_context()
+            # ConfigView builds endpoint URLs, so render its context inside a
+            # request context just as Flask does for a real config page.
+            with app.test_request_context():
+                view = namespace['ConfigView']()
+                view.indi_allsky_config = Config().config
+                view.indi_allsky_config_id = 1
+                view.camera = SimpleNamespace(minGain=0, maxGain=100, minBinning=1,
+                                              maxBinning=4, minExposure=0.001, maxExposure=120)
+                view.latest_image_entry = None
+                view.validate_longitude_timezone = lambda: True
+                view._miscDb = SimpleNamespace(getState=lambda name: None)
+                return view.get_context()
 
         @app.get('/config')
         def get_config():
@@ -127,6 +133,19 @@ def config_endpoint(monkeypatch, tmp_path):
         yield app.test_client(), Config, namespace, context
         db.session.remove()
         db.drop_all()
+
+
+def test_misol_ads1115_ui_defaults_use_shared_constants(config_endpoint):
+    _, _, _, context = config_endpoint
+    defaults = context()['misol_ads1115_defaults']
+
+    assert defaults['i2cAddress'] == misol_ads1115_constants.MISOL_ADS1115_DEFAULT_I2C_ADDRESS
+    assert defaults['vaneChannel'] == 'A{0}'.format(
+        misol_ads1115_constants.MISOL_ADS1115_DEFAULT_VANE_CHANNEL,
+    )
+    assert defaults['supplyChannel'] == 'A{0}'.format(
+        misol_ads1115_constants.MISOL_ADS1115_UI_SUPPLY_CHANNEL_SUGGESTION,
+    )
 
 
 @pytest.mark.parametrize('encrypted', [False, True])

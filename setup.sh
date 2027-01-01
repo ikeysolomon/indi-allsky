@@ -79,6 +79,7 @@ WEB_EMAIL="${INDIALLSKY_WEB_EMAIL:-}"
 
 OPTIONAL_PYTHON_MODULES="${INDIALLSKY_OPTIONAL_PYTHON_MODULES:-false}"
 GPIO_PYTHON_MODULES="${INDIALLSKY_GPIO_PYTHON_MODULES:-false}"
+MISOL_PYTHON_MODULES="${INDIALLSKY_MISOL_PYTHON_MODULES:-false}"
 
 # The PyPi module is now usable
 PYINDI_2_2_0="pyindi-client >= 2.3.0"
@@ -694,6 +695,7 @@ VIRTUALENV_REQ_OPT=requirements/requirements_optional.txt
 VIRTUALENV_REQ_CHARTS=requirements/requirements_charts.txt
 VIRTUALENV_REQ_POST=requirements/requirements_empty.txt
 VIRTUALENV_REQ_GPIO=requirements/requirements_gpio.txt
+VIRTUALENV_REQ_MISOL=requirements/requirements_misol.txt
 
 
 echo "**** Installing packages... ****"
@@ -2243,6 +2245,10 @@ if whiptail --title "GPIO Python Modules" --yesno "Would you like to install GPI
     GPIO_PYTHON_MODULES=true
 fi
 
+if whiptail --title "MISOL Wind Vane" --yesno "Would you like to install the optional MISOL ADS1115 wind-vane support? (Only needed for the MISOL analogue wind direction sensor)" 0 0 --defaultno; then
+    MISOL_PYTHON_MODULES=true
+fi
+
 if whiptail --title "Saved-image Chart Rendering" --yesno "Would you like to install Matplotlib for optional charts baked into new capture images? (Adds compiled scientific packages and may take longer on older Raspberry Pi models)" 0 0 --defaultno; then
     SAVED_IMAGE_CHARTS=true
 fi
@@ -2264,7 +2270,12 @@ if [ "${GPIO_PYTHON_MODULES}" == "true" ]; then
     PIP_REQ_ARGS+=("-r" "${ALLSKY_DIRECTORY}/${VIRTUALENV_REQ_GPIO}")
 fi
 
+if [ "${MISOL_PYTHON_MODULES}" == "true" ]; then
+    PIP_REQ_ARGS+=("-r" "${ALLSKY_DIRECTORY}/${VIRTUALENV_REQ_MISOL}")
+fi
+
 if [ "${SAVED_IMAGE_CHARTS}" == "true" ]; then
+
     PIP_REQ_ARGS+=("-r" "${ALLSKY_DIRECTORY}/${VIRTUALENV_REQ_CHARTS}")
 fi
 

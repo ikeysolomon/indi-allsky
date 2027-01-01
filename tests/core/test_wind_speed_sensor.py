@@ -205,6 +205,7 @@ def _label_processor(config, sensors_temp_av, sensors_user_av, night_av):
     from multiprocessing import Array
 
     from indi_allsky import constants
+    from indi_allsky.wind_direction import CARDINAL_DIRECTIONS, format_wind_direction
 
     source = Path(__file__).resolve().parents[2] / 'indi_allsky' / 'processing.py'
     cls = next(node for node in ast.parse(source.read_text(encoding='utf-8')).body
@@ -216,7 +217,9 @@ def _label_processor(config, sensors_temp_av, sensors_user_av, night_av):
         'get_adsb_aircraft_text', 'get_satellite_tracking_text',
     ))]
     namespace = dict(
-        constants=constants, Fraction=Fraction, Path=Path, io=io, math=math, logger=logging.getLogger('indi_allsky'),
+        constants=constants, Fraction=Fraction, Path=Path, io=io, math=math,
+        CARDINAL_DIRECTIONS=CARDINAL_DIRECTIONS,
+        format_wind_direction=format_wind_direction, logger=logging.getLogger('indi_allsky'),
     )
     exec(compile(ast.Module(body=[cls], type_ignores=[]), 'processing-label-methods', 'exec'), namespace)
 

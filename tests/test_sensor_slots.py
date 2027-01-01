@@ -5,7 +5,7 @@ import logging
 import re
 import sys
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import pytest
 from wtforms import Form, SelectField, StringField
@@ -13,6 +13,7 @@ from wtforms.validators import DataRequired, ValidationError
 
 from indi_allsky import constants
 from indi_allsky import sensor_slots
+from indi_allsky import misol_ads1115_constants
 from indi_allsky.devices import sensors
 from indi_allsky.devices.exceptions import SensorException
 
@@ -71,7 +72,9 @@ def make_sensor_form():
     namespace = {'__package__': 'indi_allsky.flask', 'Form': Form, 'SelectField': SelectField,
                  'StringField': StringField, 'DataRequired': DataRequired, 'ValidationError': ValidationError,
                  'constants': constants, 're': re, 'itertools': itertools, 'SENSOR_LETTERS': sensor_slots.SENSOR_LETTERS,
-                 '_sensor_reading_count': sensor_slots.sensor_reading_count}
+                 '_sensor_reading_count': sensor_slots.sensor_reading_count,
+                 'MISOL_ADS1115_DEFAULT_VANE_CHANNEL': misol_ads1115_constants.MISOL_ADS1115_DEFAULT_VANE_CHANNEL,
+                 'MISOL_ADS1115_DEFAULT_SUPPLY_CHANNEL': misol_ads1115_constants.MISOL_ADS1115_DEFAULT_SUPPLY_CHANNEL}
     execute(definitions + [cls], namespace)
     return namespace['IndiAllskyConfigForm']
 
@@ -209,6 +212,52 @@ def test_pin_driven_sensors_still_require_primary_pin(sensor_form, monkeypatch, 
     data['TEMP_SENSOR__' + letter + '_PIN_1'] = 'D5'
     form = sensor_form(data=data)
     assert form.validate_sensors(), form.errors
+
+
+@pytest.mark.parametrize('letter', ['A', 'G', 'Z'])
+@pytest.mark.parametrize('pin_1, pin_2, error_field', [
+    ('', '', None),
+    ('A2', 'P3', None),
+    ('D5', '', 'PIN_1'),
+    ('A2', 'D5', 'PIN_2'),
+    ('', 'P0', 'PIN_2'),
+    ('A1', 'P1', 'PIN_2'),
+])
+def test_misol_ads1115_channels_across_sensor_slots(sensor_form, monkeypatch, letter, pin_1, pin_2, error_field):
+    package = ModuleType('misol_vane')
+    package.__path__ = []
+    package.integration = ModuleType('misol_vane.integration')
+    monkeypatch.setitem(sys.modules, 'misol_vane', package)
+    monkeypatch.setitem(sys.modules, 'misol_vane.integration', package.integration)
+    monkeypatch.setitem(sys.modules, 'board', None)
+    form = sensor_form(data=form_data(**{
+        letter + '_CLASSNAME': 'blinka_wind_direction_sensor_misol_ads1115',
+        letter + '_PIN_1': pin_1, letter + '_PIN_2': pin_2,
+        letter + '_I2C_ADDRESS': '0x48',
+    }))
+    assert form.validate_sensors() is (error_field is None), form.errors
+    if error_field:
+        assert form['TEMP_SENSOR__' + letter + '_' + error_field].errors
+
+
+def test_misol_missing_package_is_a_field_error(sensor_form, monkeypatch):
+    import builtins
+
+    real_import = builtins.__import__
+
+    def missing_misol(name, *args, **kwargs):
+        if name == 'misol_vane.integration':
+            raise ImportError('package unavailable')
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, '__import__', missing_misol)
+    form = sensor_form(data=form_data(
+        Z_CLASSNAME='blinka_wind_direction_sensor_misol_ads1115',
+        Z_PIN_1='', Z_PIN_2='', Z_I2C_ADDRESS='0x48',
+    ))
+    assert not form.validate_sensors()
+    assert any('misol-wind-vane python module not installed' in error
+               for error in form.TEMP_SENSOR__Z_CLASSNAME.errors)
 
 
 @pytest.mark.parametrize('letter', ['A', 'G', 'Z'])

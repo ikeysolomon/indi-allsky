@@ -18,6 +18,7 @@ from indi_allsky.devices import sensors
 from indi_allsky.devices.exceptions import SensorException, SensorReadException
 from indi_allsky.devices.sensors import rainSensorWhSpRg
 from indi_allsky.sensor import SensorWorker
+from indi_allsky.wind_direction import format_wind_direction
 from tests.test_sensor_slots import execute, make_sensor_form, method
 
 
@@ -404,7 +405,10 @@ def test_rain_aliases_pass_template_validation(name):
 def test_rain_aliases_render_in_web_status(metadata, expected):
     source = 'indi_allsky/flask/base_views.py'
     functions = [method(source, name, 'BaseView') for name in ('get_image_data', 'get_status_text')]
-    namespace = execute(functions, {'constants': constants, 'app': SimpleNamespace(logger=logging.getLogger(__name__))})
+    namespace = execute(functions, {
+        'constants': constants, 'format_wind_direction': format_wind_direction,
+        'app': SimpleNamespace(logger=logging.getLogger(__name__)),
+    })
     image = (SimpleNamespace(data=metadata, exposure=0.0, exp_elapsed=0.0, gain=0.0,
                              binmode=1, temp=0.0, adu=0.0, sqm=0.0, stars=0,
                              detections=0, process_elapsed=0.0)
@@ -430,10 +434,11 @@ def test_gpio_sensors_skip_i2c_validation(sensor_form, letter, classname, addres
 
 
 @pytest.mark.parametrize('letter', list('ABCDEFGHIJKLMNOPQRSTUVWXYZ'))
+@pytest.mark.parametrize('classname', ['blinka_temp_sensor_bme280_i2c', 'blinka_wind_direction_sensor_misol_ads1115'])
 @pytest.mark.parametrize('address, valid', [('', False), (' ', False), ('invalid', False), ('0x80', False), ('-1', False), ('0x40', True)])
-def test_other_sensors_keep_required_i2c_validation(sensor_form, letter, address, valid):
+def test_other_sensors_keep_required_i2c_validation(sensor_form, letter, classname, address, valid):
     form = sensor_form(data={
-        'TEMP_SENSOR__' + letter + '_CLASSNAME': 'blinka_temp_sensor_bme280_i2c',
+        'TEMP_SENSOR__' + letter + '_CLASSNAME': classname,
         'TEMP_SENSOR__' + letter + '_I2C_ADDRESS': address,
     })
     field = getattr(form, 'TEMP_SENSOR__' + letter + '_I2C_ADDRESS')

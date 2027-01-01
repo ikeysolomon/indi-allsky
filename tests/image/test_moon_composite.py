@@ -17,6 +17,7 @@ import numpy
 import pytest
 
 from indi_allsky import moon
+from indi_allsky import asi676mc
 from indi_allsky import constants
 from indi_allsky import stretch as stretch_classes
 from indi_allsky.processing import ImageData
@@ -805,6 +806,7 @@ def test_fits_roi_composite_reuses_normal_decoder(tmp_path, mode, bits, sensor_s
     }, {
         'time': time, 'numpy': numpy, 'cv2': cv2, 'math': math, 'copy': __import__('copy'),
         'constants': constants,
+        'asi676mc': asi676mc,
         'logger': logging.getLogger('indi_allsky'),
         '__name__': 'indi_allsky.processing', '__package__': 'indi_allsky',
     })

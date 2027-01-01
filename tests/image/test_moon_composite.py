@@ -877,6 +877,11 @@ def test_fits_roi_composite_reuses_normal_decoder(tmp_path, mode, bits, sensor_s
         }, i_ref, guide=guide)
     assert numpy.all(processor.image[60, 57] == 90)
     assert numpy.all(processor.image[0, 0] == 255)
+    processor.correct_asi676mc_frame.assert_called_once()
+    processor._calibrate.assert_called_once()
+    short_ref = processor._calibrate.call_args.args[0]
+    assert short_ref.exposure == pytest.approx(0.001)
+    assert short_ref.hdulist[0].data.shape == short.shape
     numpy.testing.assert_array_equal(i_ref.hdulist[0].data, short)
     expected_bytes = 80 * 80 * numpy.dtype(dtype).itemsize * (3 if mode == 'rgb' else 1) if guided else short.nbytes
     assert sum(read_sizes) == expected_bytes

@@ -1567,7 +1567,7 @@ def test_fallback_restores_long_request_after_camera_reinitialization(runtime, m
 
 @pytest.mark.parametrize('phase', ['short', 'long'])
 @pytest.mark.parametrize('recovery', ['corrected-metadata', 'disabled'])
-def test_driver_exptime_mismatch_suspends_until_reload_and_keeps_sky_capture(runtime, monkeypatch, caplog, phase, recovery):
+def test_driver_exptime_mismatch_recovers_and_keeps_sky_capture(runtime, monkeypatch, caplog, phase, recovery):
     reported = {phase: 0.0011 if phase == 'short' else 0.11}
     original_client = runtime.client
     requests, _ = run_capture(runtime, monkeypatch, reported_exposures=reported, normal_frames=2)
@@ -1578,7 +1578,7 @@ def test_driver_exptime_mismatch_suspends_until_reload_and_keeps_sky_capture(run
     assert original_client.disconnected
     assert original_client._moon_capture.short_frame is None
     assert not original_client.moonCompositeInProgress()
-    assert runtime.worker.moon_composite_suspended
+    assert not runtime.worker.moon_composite_suspended
     assert runtime.worker.config['MOON_COMPOSITE']['ENABLE'] is True
     for _ in range(2 + (phase == 'short')):
         job = runtime.image_q.get(timeout=2)
@@ -1590,7 +1590,7 @@ def test_driver_exptime_mismatch_suspends_until_reload_and_keeps_sky_capture(run
     with pytest.raises(queue.Empty):
         runtime.image_q.get(timeout=0.05)
     assert 'EXPTIME' in caplog.text
-    assert 'suspended until configuration reload/restart' in caplog.text
+    assert 'Moon composite failure' in caplog.text
 
     if recovery == 'disabled':
         runtime.worker.config['MOON_COMPOSITE']['ENABLE'] = False

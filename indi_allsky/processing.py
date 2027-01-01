@@ -1898,6 +1898,7 @@ class ImageProcessor(object):
             long_header = i_ref.hdulist[0].header
             expected = expected_radius = None
             offset_x = offset_y = 0
+            expanded_search = False
             long_sensor = i_ref.hdulist[0].data
             if guide is not None:
                 long_frame = {
@@ -1921,6 +1922,7 @@ class ImageProcessor(object):
                 if guide is None:
                     raise
                 logger.info('Long Moon footprint not enclosed (%s); expanding search once to configured maximum margin', e)
+                expanded_search = True
                 offset_x, offset_y, right, bottom = guide.search_region(
                     long_frame, i_ref, long_header,
                     self.position_av[constants.POSITION_LATITUDE],
@@ -1969,7 +1971,7 @@ class ImageProcessor(object):
                         self.position_av[constants.POSITION_LATITUDE],
                         self.position_av[constants.POSITION_LONGITUDE],
                         self.position_av[constants.POSITION_ELEVATION],
-                        expanded=bool(right > hdu.shape[-1] or bottom > hdu.shape[-2]),
+                        expanded=expanded_search,
                     )
                     motion = numpy.array(guide.expected_position) - long_prediction
                     if numpy.linalg.norm(motion) > expected_radius:

@@ -1020,8 +1020,7 @@ test('Moon dragging preserves negative right- and bottom-relative offsets', asyn
     assert.equal(Number(page.getFieldValue('MOON_OVERLAY__Y')), -50);
 });
 
-test('a quick overlay flick aligns the object to the image edge in its travel direction', async () => {
-    const page = createPreviewPage();
+async function renderPreviewBounds(page, overlayBounds) {
     page.field.dispatch('input');
     page.pageResponse.resolve({ok: true, text: async () => '<form></form>'});
     await flushPromises();
@@ -1029,26 +1028,64 @@ test('a quick overlay flick aligns the object to the image edge in its travel di
     await flushPromises();
     page.firstPost.resolve({
         ok: true,
-        json: async () => ({
-            image_b64: 'overlay-image',
-            processing_elapsed_s: 0.1,
-            overlay_bounds: {moon: [10, 10, 40, 40], country_flag: [60, 10, 30, 15]},
-        }),
+        json: async () => ({image_b64: 'overlay-image', processing_elapsed_s: 0.1, overlay_bounds: overlayBounds}),
     });
     await flushPromises();
     page.image.dispatch('load');
+    return label => page.canvas.children.find(child => child.textContent.startsWith(label));
+}
 
-    const moonHandle = page.canvas.children.find(child => child.textContent === 'Moon');
-    assert.ok(moonHandle, 'Expected a draggable Moon handle');
-    moonHandle.dispatch('pointerdown', {clientX: 10, clientY: 10, timeStamp: 0});
-    moonHandle.dispatch('pointermove', {clientX: 20, clientY: 10, timeStamp: 10});
-    moonHandle.dispatch('pointerup', {clientX: 20, clientY: 10, timeStamp: 15});
+test('a quick release leaves the overlay where it was dropped', async () => {
+    const page = createPreviewPage();
+    const findHandle = await renderPreviewBounds(page, {moon: [10, 10, 40, 40]});
+    const moon = findHandle('Moon');
+    moon.dispatch('pointerdown', {clientX: 10, clientY: 10, timeStamp: 0});
+    moon.dispatch('pointermove', {clientX: 20, clientY: 15, timeStamp: 10});
+    moon.dispatch('pointerup', {clientX: 20, clientY: 15, timeStamp: 15});
 
-    assert.equal(Number(page.getFieldValue('MOON_OVERLAY__X')), 60);
-    assert.ok(Number(page.getFieldValue('MOON_OVERLAY__Y')) >= 29);
+    assert.equal(page.getFieldValue('MOON_OVERLAY__X'), '20');
+    assert.equal(page.getFieldValue('MOON_OVERLAY__Y'), '15');
 });
 
+test('an overlay stays where it was dropped when another covers the whole image', async () => {
+    const page = createPreviewPage();
+    const findHandle = await renderPreviewBounds(page, {moon: [10, 10, 40, 40], image_overlay: [0, 0, 100, 100]});
+    const moon = findHandle('Moon');
+    moon.dispatch('pointerdown', {clientX: 10, clientY: 10});
+    moon.dispatch('pointermove', {clientX: 30, clientY: 25});
+    moon.dispatch('pointerup', {clientX: 30, clientY: 25});
 
+    assert.equal(page.getFieldValue('MOON_OVERLAY__X'), '30');
+    assert.equal(page.getFieldValue('MOON_OVERLAY__Y'), '25');
+    // The smaller item must stay reachable above the full-frame one.
+    assert.ok(Number(moon.style.zIndex) > Number(findHandle('Image overlay').style.zIndex));
+});
+
+test('clicking an overlay that touches its neighbour does not move it', async () => {
+    const page = createPreviewPage();
+    page.setFieldValue('MOON_OVERLAY__X', 'unchanged');
+    const findHandle = await renderPreviewBounds(page, {moon: [10, 10, 40, 40], country_flag: [50, 10, 30, 15]});
+    findHandle('Moon').dispatch('pointerdown', {clientX: 10, clientY: 10});
+    findHandle('Moon').dispatch('pointerup', {clientX: 10, clientY: 10});
+
+    assert.equal(page.getFieldValue('MOON_OVERLAY__X'), 'unchanged');
+});
+
+test('text dragged to an image edge keeps the edge its coordinates are measured from', async () => {
+    const page = createPreviewPage();
+    page.field.value = '#xy:-5,15\nRight\n#xy:3,2\nLeft';
+    const findHandle = await renderPreviewBounds(page, {label_groups: {text_1: [70, 40, 20, 10], text_2: [10, 70, 20, 10]}});
+    const right = findHandle('Upper right');
+    right.dispatch('pointerdown', {clientX: 75, clientY: 45});
+    right.dispatch('pointermove', {clientX: 99, clientY: 45});
+    right.dispatch('pointerup', {clientX: 99, clientY: 45});
+    const left = findHandle('Upper left');
+    left.dispatch('pointerdown', {clientX: 15, clientY: 75});
+    left.dispatch('pointermove', {clientX: 0, clientY: 75});
+    left.dispatch('pointerup', {clientX: 0, clientY: 75});
+
+    assert.equal(page.field.value, '#xy:-1,15\nRight\n#xy:0,2\nLeft');
+});
 
 test('the Lightgraph handle uses production bounds and updates its existing X/Y settings', async () => {
     const page = createPreviewPage();

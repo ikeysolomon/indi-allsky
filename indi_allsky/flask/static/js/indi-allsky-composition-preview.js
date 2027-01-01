@@ -149,7 +149,9 @@
                     if (!this.hasCollision(key, candidate)) return candidate;
                 }
             }
-            return null;
+            // Nothing is free, for example over a full-frame image overlay.
+            // Overlapping is harmless, so respect the requested position.
+            return requested;
         }
     }
 
@@ -217,6 +219,12 @@
             if (group) handle.setAttribute('data-text-group-color', group.colorIndex);
         }
 
+        // Negative text coordinates are measured from the right or bottom edge.
+        // Crossing zero would move the text to the opposite side of the image.
+        function keepImageEdge(coordinate, delta) {
+            return coordinate < 0 ? Math.min(-1, coordinate + delta) : Math.max(0, coordinate + delta);
+        }
+
         function writeTextGroupCoordinates(key, rect, originRect) {
             const templateField = document.getElementById('IMAGE_LABEL_TEMPLATE');
             const groupIndex = window.IndiAllSkyTextGroups.getTemplateIndex(key);
@@ -230,7 +238,7 @@
                 changed = true;
                 const dx = Math.round(rect.x - originRect.x);
                 const dy = Math.round(rect.y - originRect.y);
-                return prefix + (Number(x) + dx) + separator + (Number(y) + dy) + suffix;
+                return prefix + keepImageEdge(Number(x), dx) + separator + keepImageEdge(Number(y), dy) + suffix;
             });
             if (changed) templateField.dispatchEvent(new Event('input', { bubbles: true }));
         }
@@ -312,17 +320,6 @@
             if (key === 'logo') return writeLogoCoordinates(rect, originRect);
             if (key === 'country_flag') return writeCountryFlagCoordinates(rect);
             if (key === 'moon') return writeMoonCoordinates(rect);
-        }
-
-        function snapFlick(rect, velocityX, velocityY) {
-            const speed = Math.hypot(velocityX, velocityY);
-            if (speed < 850) return rect;
-            const horizontal = Math.abs(velocityX) >= speed * 0.48;
-            const vertical = Math.abs(velocityY) >= speed * 0.48;
-            const snapped = Object.assign({}, rect);
-            if (horizontal) snapped.x = velocityX < 0 ? 0 : image.naturalWidth - rect.width;
-            if (vertical) snapped.y = velocityY < 0 ? 0 : image.naturalHeight - rect.height;
-            return placementEngine.clampOverlay(snapped);
         }
 
         function showCollisionFeedback(handle) {
@@ -413,12 +410,7 @@
                     startClientX: event.clientX,
                     startClientY: event.clientY,
                     startRect: current,
-                    rect: current,
-                    lastSampleX: event.clientX,
-                    lastSampleY: event.clientY,
-                    lastSampleTime: event.timeStamp,
-                    velocityX: 0,
-                    velocityY: 0,
+                    rect: current
                 };
                 handle.setPointerCapture(event.pointerId);
             });
@@ -430,12 +422,6 @@
                     * image.naturalWidth / imageRect.width;
                 const dy = (event.clientY - drag.startClientY)
                     * image.naturalHeight / imageRect.height;
-                const elapsed = Math.max(1, event.timeStamp - drag.lastSampleTime);
-                drag.velocityX = (event.clientX - drag.lastSampleX) * image.naturalWidth / imageRect.width * 1000 / elapsed;
-                drag.velocityY = (event.clientY - drag.lastSampleY) * image.naturalHeight / imageRect.height * 1000 / elapsed;
-                drag.lastSampleX = event.clientX;
-                drag.lastSampleY = event.clientY;
-                drag.lastSampleTime = event.timeStamp;
                 const candidate = placementEngine.clampOverlay({
                     x: drag.startRect.x + dx,
                     y: drag.startRect.y + dy,
@@ -454,14 +440,12 @@
             const finishDrag = function(event) {
                 if (!drag || drag.pointerId !== event.pointerId) return;
                 const origin = drag.startRect;
-                const recentVelocity = event.timeStamp - drag.lastSampleTime <= 120;
-                const snapped = snapFlick(
-                    drag.rect,
-                    recentVelocity ? drag.velocityX : 0,
-                    recentVelocity ? drag.velocityY : 0
-                );
-                const collisionAttempt = placementEngine.hasCollision(key, snapped);
-                const moved = placementEngine.findNearestAvailablePosition(key, snapped);
+                if (drag.rect.x === origin.x && drag.rect.y === origin.y) {
+                    drag = null;
+                    return;
+                }
+                const collisionAttempt = placementEngine.hasCollision(key, drag.rect);
+                const moved = placementEngine.findNearestAvailablePosition(key, drag.rect);
                 if (collisionAttempt) showCollisionFeedback(handle);
                 if (!moved) {
                     latestOverlayBounds[key] = origin;
@@ -517,6 +501,17 @@
                 }
                 describeOverlayHandle(key);
                 positionOverlayHandle(key, rect);
+            });
+            // Small handles have a minimum size and can extend under a neighbour,
+            // so stack smaller items on top to keep every one reachable.
+            Object.keys(overlayHandles).filter(function(key) {
+                return latestOverlayBounds[key];
+            }).sort(function(first, second) {
+                const a = latestOverlayBounds[first];
+                const b = latestOverlayBounds[second];
+                return b.width * b.height - a.width * a.height;
+            }).forEach(function(key, index) {
+                overlayHandles[key].style.zIndex = String(12 + index);
             });
         }
 

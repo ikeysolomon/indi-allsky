@@ -12,8 +12,9 @@ logger = logging.getLogger('indi_allsky')
 class IndiAllskyOrbGenerator(object):
     """Draw configured Sun and Moon markers on the image perimeter.
 
-    Marker and twilight-tick bounds are accumulated separately for the preview
-    composition editor, using the same coordinates as the production renderer.
+    Marker bounds are recorded for the preview composition editor, using the same
+    coordinates as the production renderer. Twilight ticks are excluded: they sit
+    on every edge, so a rectangle around them would cover the whole image.
     """
 
     line_thickness = 2
@@ -851,25 +852,11 @@ class IndiAllskyOrbGenerator(object):
         return int(x), int(y)
 
 
-    def _extend_bounds(self, key, bounds):
-        """Union a newly drawn rectangle into the named marker's bounds."""
-        current = self.last_bounds.get(key)
-        if current is None:
-            self.last_bounds[key] = list(bounds)
-            return
-        x, y, width, height = current
-        left = min(x, bounds[0])
-        top = min(y, bounds[1])
-        right = max(x + width, bounds[0] + bounds[2])
-        bottom = max(y + height, bounds[1] + bounds[3])
-        self.last_bounds[key] = [left, top, right - left, bottom - top]
-
-
     def drawEdgeCircle_opencv(self, data_bytes, pt, color_bgr, key=None):
-        """Draw an edge marker and include its visible rectangle in its bounds."""
+        """Draw an edge marker and record its visible rectangle."""
         if key:
             radius = self.config['ORB_PROPERTIES']['RADIUS']
-            self._extend_bounds(key, [pt[0] - radius, pt[1] - radius, radius * 2 + 1, radius * 2 + 1])
+            self.last_bounds[key] = [pt[0] - radius, pt[1] - radius, radius * 2 + 1, radius * 2 + 1]
         if self.config['TEXT_PROPERTIES']['FONT_OUTLINE']:
             cv2.circle(
                 img=data_bytes,
@@ -889,7 +876,7 @@ class IndiAllskyOrbGenerator(object):
 
 
     def drawEdgeLine_opencv(self, data_bytes, pt, color_bgr):
-        """Draw a Sun horizon/twilight tick and extend the Sun bounds."""
+        """Draw a Sun horizon/twilight tick."""
         # Sunrise, sunset and twilight ticks are part of the Sun overlay.
         if not self.config.get('ORB_PROPERTIES', {}).get('SUN_ENABLE', True):
             return
@@ -914,8 +901,6 @@ class IndiAllskyOrbGenerator(object):
             x2 = x
             y2 = y + line_length
 
-
-        self._extend_bounds('sun', [min(x1, x2) - 1, min(y1, y2) - 1, abs(x2 - x1) + 3, abs(y2 - y1) + 3])
 
         if self.config['TEXT_PROPERTIES']['FONT_OUTLINE']:
             cv2.line(

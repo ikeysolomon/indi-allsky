@@ -67,6 +67,7 @@ from indi_allsky.flask.views import (
     TimelapseImageView,
     TimelapseVideoView,
     UserInfoView,
+    _image_overlay_preview_config,
 )
 from indi_allsky.flask.forms import (
     IndiAllskyConfigForm,
@@ -555,6 +556,42 @@ def test_json_image_processing_view_extended(flask_app, system_db):
                 with patch.object(IndiAllSkyDbFitsImageTable, 'getLocalOrCachedPath', return_value=Path(f_tmp.name)):
                     res = view.dispatch_request()
                     assert res.status_code == 200
+
+        # Exercise the actual JPEG-backed composition preview endpoint. Its
+        # ImageProcessor position array must include the RA/DEC slots consumed
+        # by the shared production processing pipeline.
+        preview_payload = dict(
+            payload,
+            OVERLAY_PREVIEW=True,
+            IMAGE_OVERLAY__A_URL='https://attacker.example/image.png',
+            IMAGE_OVERLAY__A_USERNAME='attacker',
+            IMAGE_OVERLAY__A_PASSWORD='attacker-secret',
+        )
+        overlay_request_seen = {}
+
+        def capture_preview_overlay_credentials(overlay):
+            overlay_request_seen.update(overlay.images_dict['a'])
+
+        with flask_app.test_request_context(method='POST', json=preview_payload):
+            view = JsonImageProcessingView()
+            view.indi_allsky_config['IMAGE_OVERLAY'].update({
+                'ENABLE': True,
+                'A_URL': 'https://saved.example/image.jpg',
+                'A_USERNAME': 'saved-user',
+                'A_PASSWORD': 'saved-secret',
+            })
+            login_user(user)
+            with patch.object(IndiAllskyImageProcessingForm, 'validate', _always_valid), \
+                 patch('indi_allsky.flask.views._can_save_standard_configuration', return_value=False), \
+                 patch('indi_allsky.flask.views._image_overlay_preview_config', wraps=_image_overlay_preview_config) as overlay_config_mock, \
+                 patch('indi_allsky.overlay.imageOverlay.IndiAllSkyImageOverlay.load_image', autospec=True, side_effect=capture_preview_overlay_credentials):
+                res = view.dispatch_request()
+                assert res.status_code == 200
+                assert res.get_json()['preview_source'] == 'example'
+                assert overlay_config_mock.call_args.kwargs['allow_overrides'] is False
+                assert overlay_request_seen['url'] == 'https://saved.example/image.jpg'
+                assert overlay_request_seen['username'] == 'saved-user'
+                assert overlay_request_seen['password'] == 'saved-secret'
 
 
 def test_notification_and_user_info_views_extended(flask_app, system_db):

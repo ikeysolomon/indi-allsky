@@ -80,6 +80,7 @@ def test_sensor_to_overlay_matrix_matches_real_image_pipeline(changes):
     processor = cls()
     processor.config = cfg
     processor.focus_mode = False
+    processor.logo_overlay_bounds = None
     processor.getLatestImage = lambda: reference(binning=2)
     processor.image = numpy.zeros((240, 320, 3), numpy.uint8)
     cv2.circle(processor.image, (160, 120), 4, (255, 255, 255), -1)

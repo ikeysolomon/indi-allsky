@@ -223,7 +223,10 @@
                         <div id="IMAGE_EXTRA_TEXT-error" class="tw:text-error tw:text-xs tw:mt-1" style="display: none;"></div>
                     </div>
                     <div class="tw:flex tw:flex-col tw:gap-1 tw:md:col-span-2">
-                        <span class="tw:text-xs tw:font-bold tw:uppercase tw:tracking-wider tw:text-base-content/80">{{ form_config.IMAGE_LABEL_TEMPLATE.label.text }}</span>
+                        <div class="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2">
+                            <span class="tw:text-xs tw:font-bold tw:uppercase tw:tracking-wider tw:text-base-content/80">{{ form_config.IMAGE_LABEL_TEMPLATE.label.text }}</span>
+                            <button type="button" id="IMAGE_LABEL_TEMPLATE-load-default" class="tw:btn tw:btn-sm tw:btn-outline" data-default-template="{{ image_label_default_template }}" title="Replace the text below with the indi-allsky default template">Load default template</button>
+                        </div>
                         {{ form_config.IMAGE_LABEL_TEMPLATE(class='tw:textarea tw:textarea-bordered tw:bg-base-100 tw:text-base-content tw:w-full tw:text-xs tw:font-mono', rows='28', spellcheck='true', autocapitalize='off', autocomplete='off', aria_describedby='IMAGE_LABEL_TEMPLATE-validation') }}
                         <span class="tw:text-[0.625rem] tw:text-base-content/40">Image-label template using Python format syntax. See the Image Labels wiki for available variables.</span>
                         <div id="IMAGE_LABEL_TEMPLATE-error" class="tw:text-error tw:text-xs tw:mt-1" style="display: none;"></div>

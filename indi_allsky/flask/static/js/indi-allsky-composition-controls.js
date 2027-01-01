@@ -190,8 +190,8 @@
             let renderedGroupsKey = null;
             function renderGroupControls() {
                 const groups = window.IndiAllSkyTextGroups.getGroups(templateField.value, renderedImage);
-                // Rebuild only when a group changes so toggles keep keyboard focus.
-                const groupsKey = JSON.stringify(groups);
+                // Rebuild only when something else changes so a used toggle keeps keyboard focus.
+                const groupsKey = JSON.stringify([groups, disabledField.value]);
                 if (groupsKey === renderedGroupsKey) return;
                 renderedGroupsKey = groupsKey;
                 groupPanel.querySelectorAll('[data-label-group-control]').forEach(function(node) {
@@ -221,6 +221,7 @@
                         }).sort(function(a, b) {
                             return Number(a) - Number(b);
                         }).join(',');
+                        renderedGroupsKey = JSON.stringify([groups, disabledField.value]);
                         disabledField.dispatchEvent(new Event('input', {bubbles: true}));
                         disabledField.dispatchEvent(new Event('change', {bubbles: true}));
                         templateField.dispatchEvent(new Event('input', {bubbles: true}));

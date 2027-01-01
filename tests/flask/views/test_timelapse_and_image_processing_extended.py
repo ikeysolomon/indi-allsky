@@ -1,5 +1,6 @@
 """Tests for extended timelapse, image processing, astropanel, and config view branches."""
 
+import base64
 import datetime
 from datetime import timedelta, timezone
 import io
@@ -10,7 +11,9 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import ephem
+import numpy as np
 from passlib.hash import argon2
+from PIL import Image
 import pytest
 from flask import session
 from flask_login import login_user
@@ -90,8 +93,6 @@ def _always_invalid(self):
 
 @pytest.mark.parametrize('size', [(3096, 2078), (1548, 1039), (1936, 1096), (1000, 3000)])
 def test_scale_preview_example_fits_camera_frame_without_distortion(size):
-    import numpy as np
-
     example = np.zeros((1096, 1936, 3), dtype=np.uint8)
     example[448:648, 868:1068] = 255  # centred square
     scaled = _scale_preview_example(example, *size)
@@ -561,7 +562,6 @@ def test_json_image_processing_view_extended(flask_app, system_db):
 
     with tempfile.NamedTemporaryFile(suffix='.fits') as f_tmp:
         from astropy.io import fits
-        import numpy as np
         hdu = fits.PrimaryHDU(data=np.ones((50, 50), dtype=np.uint16) * 100)
         hdu.header['EXPTIME'] = 10.0
         hdu.header['GAIN'] = 100.0
@@ -642,6 +642,8 @@ def test_json_image_processing_view_extended(flask_app, system_db):
             size_payload = dict(
                 payload, OVERLAY_PREVIEW=True, RUN_DETECTION=False, MOON_OVERLAY__ENABLE=True,
                 MOON_OVERLAY__X=1000, MOON_OVERLAY__Y=700, IMAGE_LABEL_SYSTEM='',
+                # Raw-image processing would turn the finished example photo black.
+                NIGHT_CONTRAST_ENHANCE=True, CONTRAST_ENHANCE_16BIT=True, CCD_BIT_DEPTH=14,
             )
             with flask_app.test_request_context(method='POST', json=size_payload):
                 view = JsonImageProcessingView()
@@ -651,6 +653,9 @@ def test_json_image_processing_view_extended(flask_app, system_db):
                     result = view.dispatch_request().get_json()
                 assert [result['image_width'], result['image_height']] == expected_size
                 assert result['overlay_bounds']['moon'][:2] == [1000, 700]
+                with Image.open(io.BytesIO(base64.b64decode(result['image_b64']))) as preview:
+                    assert list(preview.size) == expected_size
+                    assert 20 < np.asarray(preview.convert('L')).mean() < 120
 
 
 def test_notification_and_user_info_views_extended(flask_app, system_db):

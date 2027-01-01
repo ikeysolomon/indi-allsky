@@ -712,7 +712,8 @@
                 canvas.classList.add('has-preview');
                 updateOverlayHandles(overlayBounds);
                 image.style.opacity = '1';
-                const sourceLabel = 'Example all-sky image';
+                const sourceLabel = 'Example all-sky image'
+                    + (result.image_width ? ' at ' + result.image_width + ' × ' + result.image_height + ' px' : '');
                 status.textContent = sourceLabel + ' · production renderer · ' + result.processing_elapsed_s + 's';
                 const selectedFlag = String(payload.COUNTRY_FLAG || '').trim().toUpperCase();
                 if (result.country_flag_pending && selectedFlag) {

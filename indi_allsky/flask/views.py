@@ -4495,6 +4495,7 @@ class ConfigView(FormView):
             'TEMP_SENSOR__FC37_ACTIVE_LOW'   : self.indi_allsky_config.get('TEMP_SENSOR', {}).get('FC37_ACTIVE_LOW', True),
             # Cloudiness controls and sensor selection
             'TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE'       : self.indi_allsky_config.get('TEMP_SENSOR', {}).get('CLOUDINESS_INDEX_ENABLE', False),
+            'TEMP_SENSOR__CLOUDINESS_INDEX_MLX_ENABLE'    : self.indi_allsky_config.get('TEMP_SENSOR', {}).get('CLOUDINESS_INDEX_MLX_ENABLE', True),
             'TEMP_SENSOR__CLOUDINESS_INDEX_STARS_ENABLE'  : self.indi_allsky_config.get('TEMP_SENSOR', {}).get('CLOUDINESS_INDEX_STARS_ENABLE', False),
             'TEMP_SENSOR__CLOUDINESS_INDEX_STARS_MIN_COUNT' : self.indi_allsky_config.get('TEMP_SENSOR', {}).get('CLOUDINESS_INDEX_STARS_MIN_COUNT', 10),
             'TEMP_SENSOR__CLOUDINESS_INDEX_SHOW_TUNING'  : self.indi_allsky_config.get('TEMP_SENSOR', {}).get('CLOUDINESS_INDEX_SHOW_TUNING', False),
@@ -5693,6 +5694,7 @@ class AjaxConfigView(BaseView):
                     self.indi_allsky_config['TEMP_SENSOR'][key] = str(getattr(form_config, 'TEMP_SENSOR__' + key).data)
         self.indi_allsky_config['TEMP_SENSOR']['FC37_ACTIVE_LOW']       = bool(request.json['TEMP_SENSOR__FC37_ACTIVE_LOW'])
         self.indi_allsky_config['TEMP_SENSOR']['CLOUDINESS_INDEX_ENABLE']       = bool(request.json.get('TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE', self.indi_allsky_config['TEMP_SENSOR'].get('CLOUDINESS_INDEX_ENABLE', False)))
+        self.indi_allsky_config['TEMP_SENSOR']['CLOUDINESS_INDEX_MLX_ENABLE']   = bool(request.json.get('TEMP_SENSOR__CLOUDINESS_INDEX_MLX_ENABLE', self.indi_allsky_config['TEMP_SENSOR'].get('CLOUDINESS_INDEX_MLX_ENABLE', True)))
         self.indi_allsky_config['TEMP_SENSOR']['CLOUDINESS_INDEX_STARS_ENABLE'] = bool(request.json.get('TEMP_SENSOR__CLOUDINESS_INDEX_STARS_ENABLE', self.indi_allsky_config['TEMP_SENSOR'].get('CLOUDINESS_INDEX_STARS_ENABLE', False)))
         self.indi_allsky_config['TEMP_SENSOR']['CLOUDINESS_INDEX_STARS_MIN_COUNT'] = int(request.json.get('TEMP_SENSOR__CLOUDINESS_INDEX_STARS_MIN_COUNT', self.indi_allsky_config['TEMP_SENSOR'].get('CLOUDINESS_INDEX_STARS_MIN_COUNT', 10)))
         self.indi_allsky_config['TEMP_SENSOR']['CLOUDINESS_INDEX_SHOW_TUNING']  = bool(request.json.get('TEMP_SENSOR__CLOUDINESS_INDEX_SHOW_TUNING', self.indi_allsky_config['TEMP_SENSOR'].get('CLOUDINESS_INDEX_SHOW_TUNING', False)))

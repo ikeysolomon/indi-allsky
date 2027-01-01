@@ -886,6 +886,7 @@ class IndiAllSkyConfigBase(object):
             "LUX_MAGNITUDE_OFFSET"   : 26.0,
             "FC37_ACTIVE_LOW"        : True,
             "CLOUDINESS_INDEX_ENABLE"       : False,
+            "CLOUDINESS_INDEX_MLX_ENABLE"    : True,
             "CLOUDINESS_INDEX_STARS_ENABLE"  : False,
             "CLOUDINESS_INDEX_SHOW_TUNING"  : False,
             "CLOUDINESS_INDEX_SMOOTHING"    : False,

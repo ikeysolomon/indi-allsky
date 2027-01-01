@@ -280,6 +280,27 @@ def test_extended_cloud_sensor_configuration_survives_save_reload(config_endpoin
         assert form.cloud_sensor_labels['blinka_temp_sensor_mlx90614_i2c']
 
 
+def test_star_count_alone_can_be_saved_with_an_mlx_sensor_detected(config_endpoint):
+    client, Config, _, _ = config_endpoint
+    payload = client.get('/config').get_json()
+    assert payload['TEMP_SENSOR__CLOUDINESS_INDEX_MLX_ENABLE'] is True
+    payload.update({
+        'DETECT_STARS': True,
+        'TEMP_SENSOR__G_CLASSNAME': 'blinka_temp_sensor_mlx90614_i2c',
+        'TEMP_SENSOR__G_USER_VAR_SLOT': 'sensor_user_35',
+        'TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE': True,
+        'TEMP_SENSOR__CLOUDINESS_INDEX_MLX_ENABLE': False,
+        'TEMP_SENSOR__CLOUDINESS_INDEX_STARS_ENABLE': True,
+        'TEMP_SENSOR__CLOUDINESS_INDEX_STARS_CLEAR_COUNT': '115',
+    })
+
+    # The untouched (all zero) MLX calibration must not block a star-only save.
+    response = client.post('/config', json=payload)
+    assert response.status_code == 200, response.get_json()
+    assert Config().config['TEMP_SENSOR']['CLOUDINESS_INDEX_MLX_ENABLE'] is False
+    assert client.get('/config').get_json()['TEMP_SENSOR__CLOUDINESS_INDEX_MLX_ENABLE'] is False
+
+
 def test_star_only_cloudiness_settings_survive_save_reload_and_remain_usable(config_endpoint):
     from indi_allsky.cloudiness import calculate_cloudiness_from_star_count
 

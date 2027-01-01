@@ -229,6 +229,14 @@ def normalize_cloudiness_star_reference(reference, minimum_count=CLOUDINESS_STAR
     return reference
 
 
+def get_enabled_mlx_choices(form):
+    """Return the detected MLX sensors, or none when the MLX source is switched off."""
+    if not getattr(getattr(form, 'TEMP_SENSOR__CLOUDINESS_INDEX_MLX_ENABLE', None), 'data', True):
+        return ()
+    cloud_sensor_field = getattr(form, 'TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR', None)
+    return getattr(cloud_sensor_field, 'choices', {}).get('MLX Cloudiness Sensors', ())
+
+
 def is_star_only_cloudiness(config):
     """Return whether cloudiness is configured with stars as its only source."""
     settings = config.get('TEMP_SENSOR', {})
@@ -275,7 +283,8 @@ def resolve_cloudiness_sensor_indices(config):
     responsible for reading the channels and checking freshness.
     """
     settings = config.get('TEMP_SENSOR', {})
-    if not settings.get('CLOUDINESS_INDEX_ENABLE', False):
+    if (not settings.get('CLOUDINESS_INDEX_ENABLE', False)
+            or not settings.get('CLOUDINESS_INDEX_MLX_ENABLE', True)):
         return None
 
     configured_sensors = tuple(

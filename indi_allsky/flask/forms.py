@@ -3543,10 +3543,7 @@ def SENSOR_USER_VAR_SLOT_validator(form, field):
 def CLOUDINESS_INDEX_TEMP_validator(form, field):
     enabled_field = getattr(form, 'TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE', None)
     enabled = getattr(enabled_field, 'data', True)
-    cloud_sensor_field = getattr(form, 'TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR', None)
-    has_mlx_sensor = bool(
-        getattr(cloud_sensor_field, 'choices', {}).get('MLX Cloudiness Sensors', ())
-    )
+    has_mlx_sensor = bool(cloudiness.get_enabled_mlx_choices(form))
     if not enabled:
         if (field.data in (None, '')
                 and (not field.raw_data or all(value == '' for value in field.raw_data))):
@@ -3582,8 +3579,10 @@ def CLOUDINESS_INDEX_STARS_WEIGHT_validator(form, field):
             or not getattr(getattr(form, 'TEMP_SENSOR__CLOUDINESS_INDEX_STARS_ENABLE', None), 'data', True)):
         raise StopValidation()
 
-    if not form.TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR.choices.get('MLX Cloudiness Sensors'):
-        field.data = CLOUDINESS_DEFAULT_STARS_WEIGHT
+    if not cloudiness.get_enabled_mlx_choices(form):
+        # Keep a valid saved weight for when both sources are enabled again.
+        if not cloudiness.is_valid_cloudiness_star_weight(field.data):
+            field.data = CLOUDINESS_DEFAULT_STARS_WEIGHT
         return
 
     if not cloudiness.is_valid_cloudiness_star_weight(field.data):
@@ -3622,8 +3621,7 @@ def CLOUDINESS_INDEX_TEMP_UNIT_validator(form, field):
             field.data = CLOUDINESS_DEFAULT_TEMP_UNIT
         return
 
-    cloud_sensor_choices = form.TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR.choices.get(
-        'MLX Cloudiness Sensors', ())
+    cloud_sensor_choices = cloudiness.get_enabled_mlx_choices(form)
     if not cloud_sensor_choices:
         # Temperature units are irrelevant to the camera-only provider.
         field.data = field.data or CLOUDINESS_DEFAULT_TEMP_UNIT
@@ -3687,7 +3685,7 @@ def CLOUDINESS_INDEX_SENSOR_validator(form, field):
         field.data = ''
         return
 
-    if not field.data:
+    if not field.data or not cloudiness.get_enabled_mlx_choices(form):
         return
 
     if field.data not in _cloudiness_sensor_slots(field):
@@ -3695,7 +3693,9 @@ def CLOUDINESS_INDEX_SENSOR_validator(form, field):
 
 
 def CLOUDINESS_INDEX_GROUND_SENSOR_validator(form, field):
-    if not form.TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE.data:
+    enabled = form.TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE.data
+    mlx_field = getattr(form, 'TEMP_SENSOR__CLOUDINESS_INDEX_MLX_ENABLE', None)
+    if not enabled or not getattr(mlx_field, 'data', True):
         return
 
     if not field.choices.get('Temperature Sensors'):
@@ -5538,6 +5538,7 @@ class IndiAllskyConfigForm(FlaskForm):
     del letter
     TEMP_SENSOR__FC37_ACTIVE_LOW     = BooleanField('Rain Sensor FC-37 - Invert logic')
     TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE      = BooleanField('Enable Cloudiness Index')
+    TEMP_SENSOR__CLOUDINESS_INDEX_MLX_ENABLE  = BooleanField('Enable cloudiness index by MLX sensor', default=True)
     TEMP_SENSOR__CLOUDINESS_INDEX_STARS_ENABLE = BooleanField('Enable cloudiness index by star count (Sun ≤ −12° and Moon below horizon only)')
     TEMP_SENSOR__CLOUDINESS_INDEX_SHOW_TUNING = BooleanField('Optional Index Tuning')
     TEMP_SENSOR__CLOUDINESS_INDEX_SMOOTHING  = BooleanField('Index Smoothing (20% History)')
@@ -5817,8 +5818,7 @@ class IndiAllskyConfigForm(FlaskForm):
         result = super(IndiAllskyConfigForm, self).validate()
 
         if self.TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE.data:
-            cloud_sensor_choices = self.TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR.choices.get(
-                'MLX Cloudiness Sensors', ())
+            cloud_sensor_choices = cloudiness.get_enabled_mlx_choices(self)
             stars_enabled = self.TEMP_SENSOR__CLOUDINESS_INDEX_STARS_ENABLE.data
             if stars_enabled and not self.DETECT_STARS.data:
                 self.TEMP_SENSOR__CLOUDINESS_INDEX_STARS_ENABLE.errors.append(

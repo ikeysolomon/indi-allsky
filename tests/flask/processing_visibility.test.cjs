@@ -528,6 +528,15 @@ test('cloudiness, wind and GPIO controls remain independent after sensor changes
     $('#TEMP_SENSOR__CLOUDINESS_INDEX_STARS_ENABLE').checked = true;
     context.updateCloudinessIndexVisibility();
     assert.equal($('#cloudiness-index-stars-settings').visible, true);
+    const mlxEnabled = $('#TEMP_SENSOR__CLOUDINESS_INDEX_MLX_ENABLE');
+    $('#TEMP_SENSOR__Z_USER_VAR_SLOT').value = 'sensor_user_10';
+    for (const useMlx of [false, true]) {
+        mlxEnabled.checked = useMlx;
+        context.updateCloudinessIndexVisibility();
+        assert.equal($('#cloudiness-index-mlx-source').visible, true);
+        assert.equal($('#cloudiness-index-mlx-settings').visible, useMlx);
+        assert.equal($('#cloudiness-index-star-weight-settings').visible, useMlx);
+    }
     $('#TEMP_SENSOR__CLOUDINESS_INDEX_STARS_ENABLE').checked = false;
     context.updateCloudinessIndexVisibility();
     assert.equal($('#cloudiness-index-stars-settings').visible, false);

@@ -726,11 +726,12 @@ def test_cloudiness_settings_initial_visibility_follows_enable_toggle(enabled, u
     external_field = 'TEMP_SENSOR__CLOUDINESS_INDEX_USE_GROUND_SENSOR'
     tuning_field = 'TEMP_SENSOR__CLOUDINESS_INDEX_SHOW_TUNING'
     stars_enable_field = 'TEMP_SENSOR__CLOUDINESS_INDEX_STARS_ENABLE'
+    mlx_enable_field = 'TEMP_SENSOR__CLOUDINESS_INDEX_MLX_ENABLE'
     form_type = type('CloudinessVisibilityForm', (Form,), {
-        name: BooleanField() if name in (enable_field, stars_enable_field, external_field, tuning_field) else StringField()
+        name: BooleanField() if name in (enable_field, mlx_enable_field, stars_enable_field, external_field, tuning_field) else StringField()
         for name in field_names
     })
-    form = form_type(**{enable_field: enabled, stars_enable_field: True, external_field: use_ground_sensor, tuning_field: show_tuning})
+    form = form_type(**{enable_field: enabled, mlx_enable_field: True, stars_enable_field: True, external_field: use_ground_sensor, tuning_field: show_tuning})
     form.cloud_sensor_classnames = constants.CLOUD_SENSOR_CLASSNAMES
     form.cloud_sensor_labels = {name: name for name in constants.CLOUD_SENSOR_CLASSNAMES}
     form.cloud_sensor_requires_external_ground = classname == 'blinka_temp_sensor_mlx90640_i2c'
@@ -753,6 +754,7 @@ def test_cloudiness_settings_initial_visibility_follows_enable_toggle(enabled, u
 
     mlx_only_fields = field_names - {
         enable_field,
+        mlx_enable_field,
         stars_enable_field,
         'TEMP_SENSOR__CLOUDINESS_INDEX_STARS_MIN_COUNT',
         'TEMP_SENSOR__CLOUDINESS_INDEX_STARS_CLEAR_COUNT',
@@ -2103,6 +2105,11 @@ def test_cloudiness_tracker_clears_smoothing_history_when_sensor_selection_chang
                       'A_CLASSNAME': 'blinka_temp_sensor_mlx90614_i2c',
                       'B_CLASSNAME': 'blinka_temp_sensor_mlx90615_i2c',
                       'CLOUDINESS_INDEX_SENSOR': 'sensor_user_10'}}, False),
+    # Switching the MLX source off leaves star count alone despite a detected sensor.
+    ({'TEMP_SENSOR': {'CLOUDINESS_INDEX_ENABLE': True,
+                      'CLOUDINESS_INDEX_MLX_ENABLE': False,
+                      'CLOUDINESS_INDEX_STARS_ENABLE': True,
+                      'A_CLASSNAME': 'blinka_temp_sensor_mlx90614_i2c'}}, True),
 ])
 def test_star_only_cloudiness_source_detection(config, expected):
     assert cloudiness.is_star_only_cloudiness(config) is expected

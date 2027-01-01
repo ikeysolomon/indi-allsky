@@ -819,6 +819,7 @@ const checkbox_field_names = [
     'TEMP_SENSOR__DHT_USE_PULSEIO',
     'TEMP_SENSOR__FC37_ACTIVE_LOW',
     'TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE',
+    'TEMP_SENSOR__CLOUDINESS_INDEX_MLX_ENABLE',
     'TEMP_SENSOR__CLOUDINESS_INDEX_STARS_ENABLE',
     'TEMP_SENSOR__CLOUDINESS_INDEX_SHOW_TUNING',
     'TEMP_SENSOR__CLOUDINESS_INDEX_SMOOTHING',
@@ -919,9 +920,11 @@ function updateCloudinessIndexVisibility() {
     panel.toggle(true);
     const cloudinessEnabled = $('#TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE').prop('checked');
     const starsEnabled = $('#TEMP_SENSOR__CLOUDINESS_INDEX_STARS_ENABLE').prop('checked');
-    $('#cloudiness-index-mlx-settings').toggle(hasCloudSensor && cloudinessEnabled);
+    const usesMlx = hasCloudSensor && $('#TEMP_SENSOR__CLOUDINESS_INDEX_MLX_ENABLE').prop('checked');
+    $('#cloudiness-index-mlx-source').toggle(hasCloudSensor);
+    $('#cloudiness-index-mlx-settings').toggle(usesMlx && cloudinessEnabled);
     $('#cloudiness-index-stars-settings').toggle(cloudinessEnabled && starsEnabled);
-    $('#cloudiness-index-star-weight-settings').toggle(cloudinessEnabled && starsEnabled && hasCloudSensor);
+    $('#cloudiness-index-star-weight-settings').toggle(cloudinessEnabled && starsEnabled && usesMlx);
     $('#cloudiness-index-settings').toggle(cloudinessEnabled);
     const selectedCloudSensor = matchingCloudSensors.find(sensor => sensor.slot === selectedCloudSlot);
     const requiresExternalAmbient = selectedCloudSensor
@@ -934,7 +937,7 @@ function updateCloudinessIndexVisibility() {
     );
 }
 
-$('#TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE, #TEMP_SENSOR__CLOUDINESS_INDEX_STARS_ENABLE, #TEMP_SENSOR__CLOUDINESS_INDEX_SHOW_TUNING, #TEMP_SENSOR__CLOUDINESS_INDEX_USE_GROUND_SENSOR, #TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR').on('change', updateCloudinessIndexVisibility);
+$('#TEMP_SENSOR__CLOUDINESS_INDEX_ENABLE, #TEMP_SENSOR__CLOUDINESS_INDEX_MLX_ENABLE, #TEMP_SENSOR__CLOUDINESS_INDEX_STARS_ENABLE, #TEMP_SENSOR__CLOUDINESS_INDEX_SHOW_TUNING, #TEMP_SENSOR__CLOUDINESS_INDEX_USE_GROUND_SENSOR, #TEMP_SENSOR__CLOUDINESS_INDEX_SENSOR').on('change', updateCloudinessIndexVisibility);
 Array.from({{ form_config.sensor_letters|tojson }}).forEach(sensorSlot => {
     $('#TEMP_SENSOR__' + sensorSlot + '_CLASSNAME').on('change', updateCloudinessIndexVisibility);
 });

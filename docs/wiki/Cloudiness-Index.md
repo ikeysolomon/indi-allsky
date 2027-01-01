@@ -12,6 +12,10 @@ The MLX provider compares the live ambient-to-sky infrared temperature
 difference with locally recorded clear-sky and cloudy-sky reference readings.
 It can operate during the day and night.
 
+When an MLX sensor is detected, **Enable cloudiness index by MLX sensor** (on by
+default) controls whether it is used. Turn it off to use star count alone; the
+saved MLX calibration is kept.
+
 #### Recording the four reference readings
 
 The calibration consists of four temperatures, recorded as two pairs:

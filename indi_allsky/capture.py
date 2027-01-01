@@ -458,7 +458,7 @@ class CaptureWorker(Process):
                 if bool(self.night_av[constants.NIGHT_NIGHT]) != self.night:
                     ### Change between day and night
 
-                    if self.night:
+                    if bool(self.night_av[constants.NIGHT_NIGHT]):
                         self.moon_composite_retry_blocked = False
                     self.reconfigure_camera = True
 
@@ -502,7 +502,7 @@ class CaptureWorker(Process):
 
                 elif self.night and bool(self.night_av[constants.NIGHT_MOONMODE]) != self.moonmode:
                     # Switch between night non-moonmode and moonmode
-                    if self.moonmode:
+                    if bool(self.night_av[constants.NIGHT_MOONMODE]):
                         # A failed bracket gets one fresh opportunity after Moon Mode restarts.
                         self.moon_composite_retry_blocked = False
                     self.reconfigure_camera = True

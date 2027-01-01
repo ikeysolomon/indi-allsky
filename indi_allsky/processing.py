@@ -1910,6 +1910,7 @@ class ImageProcessor(object):
                     self.position_av[constants.POSITION_LATITUDE],
                     self.position_av[constants.POSITION_LONGITUDE],
                     self.position_av[constants.POSITION_ELEVATION],
+                    expanded=False,
                 )
                 expected, expected_radius = guide.expected_position, guide.expected_radius
                 long_sensor = long_sensor[..., offset_y:bottom, offset_x:right]
@@ -1960,7 +1961,12 @@ class ImageProcessor(object):
                 short_ref.calibrated = False
                 short_ref.hole_mask = None
                 self.correct_asi676mc_frame(short_ref)
+                if asi676mc.excluded_from_downstream_measurements(short_ref.asi676mc_repair_result):
+                    logger.warning('Moon composite skipped: short ASI676MC frame was excluded after repair validation')
+                    return
                 self._calibrate(short_ref)
+                if short_ref.hole_mask is not None:
+                    self._fix_holes_early(short_ref)
                 calibrated_sensor = short_ref.hdulist[0].data
 
                 motion = numpy.zeros(2)
@@ -1994,6 +2000,49 @@ class ImageProcessor(object):
                     search=roi,
                     expected=local_expected, expected_radius=expected_radius,
                 )
+                if lunar_roi is None and guide is not None and not expanded_search:
+                    logger.info('No short-frame Moon detail at the initial position; retrying the full bounded search')
+                    offset_x, offset_y, right, bottom = guide.search_region(
+                        long_frame, i_ref, long_header,
+                        self.position_av[constants.POSITION_LATITUDE],
+                        self.position_av[constants.POSITION_LONGITUDE],
+                        self.position_av[constants.POSITION_ELEVATION],
+                        expanded=True,
+                    )
+                    expected, expected_radius = guide.expected_position, guide.expected_radius
+                    long_sensor = i_ref.hdulist[0].data[..., offset_y:bottom, offset_x:right]
+                    if int(long_header['BITPIX']) != 8:
+                        long_sensor = numpy.right_shift(long_sensor, self.max_bit_depth - 8).astype(numpy.uint8)
+                    local_expected = (expected[0] - offset_x, expected[1] - offset_y)
+                    roi, replacement_mask = find_footprint(long_sensor, local_expected, expected_radius)
+
+                    long_prediction = numpy.array(expected)
+                    guide.search_region(
+                        frame, i_ref, hdu.header,
+                        self.position_av[constants.POSITION_LATITUDE],
+                        self.position_av[constants.POSITION_LONGITUDE],
+                        self.position_av[constants.POSITION_ELEVATION],
+                        expanded=True,
+                    )
+                    motion = numpy.array(guide.expected_position) - long_prediction
+                    if numpy.linalg.norm(motion) > expected_radius:
+                        raise ValueError('Moon moved too far between exposures for a reliable local replacement')
+                    my, mx = numpy.nonzero(replacement_mask)
+                    expected = (offset_x + roi[0] + float(mx.mean()), offset_y + roi[1] + float(my.mean()))
+                    sensor = calibrated_sensor[..., offset_y:bottom, offset_x:right]
+                    if int(hdu.header['BITPIX']) == 8:
+                        detection = sensor
+                    else:
+                        detection = numpy.right_shift(sensor, self.max_bit_depth - 8).astype(numpy.uint8)
+                    local_expected = (
+                        expected[0] - offset_x + motion[0],
+                        expected[1] - offset_y + motion[1],
+                    )
+                    lunar_roi = find_moon(
+                        detection, bayer=bool(i_ref.image_bayerpat),
+                        search=roi,
+                        expected=local_expected, expected_radius=expected_radius,
+                    )
                 if lunar_roi is None:
                     logger.warning('Moon composite skipped: no usable short-frame lunar detail inside the long footprint')
                     return

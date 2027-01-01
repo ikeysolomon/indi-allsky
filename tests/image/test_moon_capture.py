@@ -33,6 +33,8 @@ def capture_worker():
     worker.moonmode = True
     worker.focus_mode = False
     worker.moon_composite_suspended = False
+    worker.moon_composite_retry_blocked = False
+    worker.moon_composite_failures = 0
     return worker
 
 

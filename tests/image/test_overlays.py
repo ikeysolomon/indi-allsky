@@ -659,7 +659,7 @@ def test_country_flag_overlay_contain_preserves_aspect_ratio_without_upscaling(t
 def test_country_flag_overlay_renders_cached_flag_at_standard_size(tmp_path):
     cache_folder = tmp_path / 'country_flags'
     cache_folder.mkdir()
-    Image.new('RGBA', (160, 80), (255, 0, 0, 255)).save(cache_folder / 'au.png')
+    Image.new('RGBA', (320, 160), (255, 0, 0, 255)).save(cache_folder / 'au.png')
     overlay = IndiAllskyCountryFlagOverlay({
         'COUNTRY_FLAG': 'AU',
         'COUNTRY_FLAG_POSITION': 'top-left',
@@ -667,7 +667,25 @@ def test_country_flag_overlay_renders_cached_flag_at_standard_size(tmp_path):
     })
 
     overlay.apply(np.zeros((300, 400, 3), dtype=np.uint8))
-    assert overlay.last_bounds == (12, 12, 112, 56)
+    assert overlay.last_bounds == (12, 12, 224, 112)
+
+
+def test_country_flag_overlay_upgrades_low_resolution_cache(tmp_path):
+    cache_folder = tmp_path / 'country_flags'
+    cache_folder.mkdir()
+    cache_path = cache_folder / 'au.png'
+    Image.new('RGBA', (160, 80), (255, 0, 0, 255)).save(cache_path)
+    overlay = IndiAllskyCountryFlagOverlay({'COUNTRY_FLAG': 'AU', 'VARLIB_FOLDER': str(tmp_path)})
+
+    # Keep showing the old flag while offline, but request a sharper one.
+    image = np.zeros((300, 400, 3), dtype=np.uint8)
+    overlay.apply(image)
+    assert np.any(image)
+    with patch('indi_allsky.overlay.countryFlagOverlay.urlopen', return_value=io.BytesIO(_png_bytes())) as urlopen_mock:
+        assert overlay.prepare_cache('AU')
+    assert '/w320/au.png' in urlopen_mock.call_args.args[0].full_url
+    with Image.open(cache_path) as cached:
+        assert cached.width == 320
 
 
 def test_country_flag_overlay_uses_free_coordinates(tmp_path):
@@ -721,7 +739,7 @@ def test_country_flag_overlay_rejects_invalid_country(tmp_path):
 
 
 def _png_bytes():
-    image = Image.new('RGBA', (56, 28), (255, 0, 0, 255))
+    image = Image.new('RGBA', (320, 160), (255, 0, 0, 255))
     stream = io.BytesIO()
     image.save(stream, format='PNG')
     return stream.getvalue()

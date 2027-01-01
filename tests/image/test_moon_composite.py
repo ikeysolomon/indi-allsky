@@ -803,7 +803,7 @@ def test_fits_roi_composite_reuses_normal_decoder(tmp_path, mode, bits, sensor_s
     cls = isolated_class('processing.py', 'ImageProcessor', {
         'composite_moon', '_debayer', '__cfa_bgr_map', '__cfa_gray_map',
     }, {
-        'time': time, 'numpy': numpy, 'cv2': cv2, 'math': math,
+        'time': time, 'numpy': numpy, 'cv2': cv2, 'math': math, 'copy': __import__('copy'),
         'constants': constants,
         'logger': logging.getLogger('indi_allsky'),
         '__name__': 'indi_allsky.processing', '__package__': 'indi_allsky',

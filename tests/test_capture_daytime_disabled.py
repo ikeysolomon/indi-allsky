@@ -70,6 +70,7 @@ def _make_worker(monkeypatch, config, states):
         clearMoonComposite=lambda: None,
         moonCompositeInProgress=lambda: False,
         moonCompositeFailure=lambda: None,
+        moonCompositeComplete=lambda: False,
         continueMoonComposite=lambda: False,
         abortCcdExposure=lambda: None,
     )

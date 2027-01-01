@@ -159,6 +159,9 @@ def runtime(monkeypatch, tmp_path):
         config, shared.position, shared.exposure, shared.gain, shared.binning,
         shared.sensors_temp, shared.sensors_user, shared.night, shared.astro,
     )
+    # Calibration is covered with a real ImageData instance in
+    # test_moon_composite.py; this fixture has no camera capability records.
+    processor._calibrate = mock.Mock()
     try:
         yield create_runtime()
     finally:

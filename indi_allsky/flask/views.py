@@ -36,9 +36,6 @@ from ..charts import (BUILTIN_CHARTS, build_chart_data, chart_configuration, cha
                       validate_chart_configuration)
 from ..sensor_slots import SENSOR_LETTERS, SENSOR_FIELDS, sensor_form_data
 from .. import dark_automation
-from ..lens_solver import IndiAllSkyLensSolver
-from ..lens_solver import parseSolverRequestValues
-from ..lens_solver import applySolvedValuesToConfig
 from ..panorama import panoramaSourceCircleClipped
 from ..panorama import validatePanoramaMiniTimelapseRequest
 from ..dark_library import DarkInventoryFrame
@@ -166,6 +163,7 @@ from .youtube_views import YoutubeRevokeAuthView
 
 from ..exceptions import ConfigSaveException
 from ..exceptions import NotFound
+
 
 
 bp_allsky = Blueprint(
@@ -2602,6 +2600,7 @@ class ImageLoopCanvasView(TemplateView):
 
 def virtualsky_frame_alignment(view, entry):
     """Expose only the geometry and observer information for this photograph."""
+
     model = entry.data.get('star_alignment')
     if not isinstance(model, dict) or model.get('image_size') != [entry.width, entry.height]:
         return None
@@ -2611,6 +2610,8 @@ def virtualsky_frame_alignment(view, entry):
     raw = model.get('values')
     if not isinstance(raw, dict):
         return None
+    from indi_allsky.lens_solver import parseSolverRequestValues
+
     values, error = parseSolverRequestValues(raw)
     if error or not all(k in values for k in ('LENS_ALTITUDE', 'POINTING_AZIMUTH', 'RADIAL_DISTORTION', 'PRECESSION')):
         return None
@@ -3975,6 +3976,11 @@ class ConfigView(FormView):
             'IMAGE_STRETCH__SPLIT'           : self.indi_allsky_config.get('IMAGE_STRETCH', {}).get('SPLIT', False),
             'IMAGE_STRETCH__MOONMODE'        : self.indi_allsky_config.get('IMAGE_STRETCH', {}).get('MOONMODE', False),
             'IMAGE_STRETCH__DAYTIME'         : self.indi_allsky_config.get('IMAGE_STRETCH', {}).get('DAYTIME', False),
+            'IMAGE_STRETCH__MILKYWAY_ENABLE' : self.indi_allsky_config.get('IMAGE_STRETCH', {}).get('MILKYWAY_ENABLE', False),
+            'IMAGE_STRETCH__MILKYWAY_MOONMODE' : self.indi_allsky_config.get('IMAGE_STRETCH', {}).get('MILKYWAY_MOONMODE', False),
+            'IMAGE_STRETCH__MILKYWAY_GAMMA'  : self.indi_allsky_config.get('IMAGE_STRETCH', {}).get('MILKYWAY_GAMMA', 2.2),
+            'IMAGE_STRETCH__MILKYWAY_BAND_WIDTH' : self.indi_allsky_config.get('IMAGE_STRETCH', {}).get('MILKYWAY_BAND_WIDTH', 10.0),
+            'IMAGE_STRETCH__MILKYWAY_FEATHER': self.indi_allsky_config.get('IMAGE_STRETCH', {}).get('MILKYWAY_FEATHER', 60.0),
             'KEOGRAM_ANGLE'                  : self.indi_allsky_config.get('KEOGRAM_ANGLE', 0.0),
             'KEOGRAM_H_SCALE'                : self.indi_allsky_config.get('KEOGRAM_H_SCALE', 100),
             'KEOGRAM_V_SCALE'                : self.indi_allsky_config.get('KEOGRAM_V_SCALE', 33),
@@ -4992,6 +4998,11 @@ class AjaxConfigView(BaseView):
         self.indi_allsky_config['IMAGE_STRETCH']['SPLIT']               = bool(request.json['IMAGE_STRETCH__SPLIT'])
         self.indi_allsky_config['IMAGE_STRETCH']['MOONMODE']            = bool(request.json['IMAGE_STRETCH__MOONMODE'])
         self.indi_allsky_config['IMAGE_STRETCH']['DAYTIME']             = bool(request.json['IMAGE_STRETCH__DAYTIME'])
+        self.indi_allsky_config['IMAGE_STRETCH']['MILKYWAY_ENABLE']     = bool(request.json['IMAGE_STRETCH__MILKYWAY_ENABLE'])
+        self.indi_allsky_config['IMAGE_STRETCH']['MILKYWAY_MOONMODE']   = bool(request.json['IMAGE_STRETCH__MILKYWAY_MOONMODE'])
+        self.indi_allsky_config['IMAGE_STRETCH']['MILKYWAY_GAMMA']      = float(request.json['IMAGE_STRETCH__MILKYWAY_GAMMA'])
+        self.indi_allsky_config['IMAGE_STRETCH']['MILKYWAY_BAND_WIDTH'] = float(request.json['IMAGE_STRETCH__MILKYWAY_BAND_WIDTH'])
+        self.indi_allsky_config['IMAGE_STRETCH']['MILKYWAY_FEATHER']    = float(request.json['IMAGE_STRETCH__MILKYWAY_FEATHER'])
         self.indi_allsky_config['KEOGRAM_ANGLE']                        = float(request.json['KEOGRAM_ANGLE'])
         self.indi_allsky_config['KEOGRAM_H_SCALE']                      = int(request.json['KEOGRAM_H_SCALE'])
         self.indi_allsky_config['KEOGRAM_V_SCALE']                      = int(request.json['KEOGRAM_V_SCALE'])
@@ -9279,6 +9290,9 @@ class AjaxLensSolverView(BaseView):
 
 
     def solve(self):
+
+        from indi_allsky.lens_solver import IndiAllSkyLensSolver, parseSolverRequestValues
+
         if not app.config['LOGIN_DISABLED']:
             if not current_user.is_admin:
                 return jsonify({'success': False, 'message': 'You do not have permission to run the lens solver'}), 403
@@ -9334,6 +9348,7 @@ class AjaxLensSolverView(BaseView):
         # identical effective-time computation to VirtualSkyView.get_context
         obstime_unix = timestamp - self.camera_time_offset
 
+
         solver = IndiAllSkyLensSolver(self.indi_allsky_config)
 
         if not self._solve_lock.acquire(blocking=False):
@@ -9368,6 +9383,9 @@ class AjaxLensSolverView(BaseView):
 
 
     def save(self):
+
+        from indi_allsky.lens_solver import applySolvedValuesToConfig, parseSolverRequestValues
+
         if not app.config['LOGIN_DISABLED']:
             if not current_user.is_admin:
                 return jsonify({'success': False, 'message': 'You do not have permission to make configuration changes'}), 403
@@ -10422,6 +10440,11 @@ class ImageProcessingView(TemplateView):
             'IMAGE_STRETCH__MODE3_SHADOWS'   : self.indi_allsky_config.get('IMAGE_STRETCH', {}).get('MODE3_SHADOWS', 0.0),
             'IMAGE_STRETCH__MODE3_MIDTONES'  : self.indi_allsky_config.get('IMAGE_STRETCH', {}).get('MODE3_MIDTONES', 0.25),
             'IMAGE_STRETCH__MODE3_HIGHLIGHTS': self.indi_allsky_config.get('IMAGE_STRETCH', {}).get('MODE3_HIGHLIGHTS', 1.0),
+            'IMAGE_STRETCH__MILKYWAY_ENABLE' : self.indi_allsky_config.get('IMAGE_STRETCH', {}).get('MILKYWAY_ENABLE', False),
+            'IMAGE_STRETCH__MILKYWAY_MOONMODE' : self.indi_allsky_config.get('IMAGE_STRETCH', {}).get('MILKYWAY_MOONMODE', False),
+            'IMAGE_STRETCH__MILKYWAY_GAMMA'  : self.indi_allsky_config.get('IMAGE_STRETCH', {}).get('MILKYWAY_GAMMA', 2.2),
+            'IMAGE_STRETCH__MILKYWAY_BAND_WIDTH' : self.indi_allsky_config.get('IMAGE_STRETCH', {}).get('MILKYWAY_BAND_WIDTH', 10.0),
+            'IMAGE_STRETCH__MILKYWAY_FEATHER': self.indi_allsky_config.get('IMAGE_STRETCH', {}).get('MILKYWAY_FEATHER', 60.0),
             'CFA_PATTERN'                    : self.indi_allsky_config.get('CFA_PATTERN', ''),
             'SCNR_ALGORITHM'                 : self.indi_allsky_config.get('SCNR_ALGORITHM', ''),
             'SCNR_MTF_MIDTONES'              : self.indi_allsky_config.get('SCNR_MTF_MIDTONES', 0.65),
@@ -10682,6 +10705,13 @@ class JsonImageProcessingView(JsonView):
 
 
         p_config = self.indi_allsky_config.copy()
+        # Only these nested sections are modified by the preview request.
+        for section in (
+            'IMAGE_STRETCH', 'FISH2PANO', 'TEXT_PROPERTIES', 'CARDINAL_DIRS',
+            'IMAGE_CIRCLE_MASK', 'IMAGE_BORDER', 'MOON_OVERLAY',
+            'LIGHTGRAPH_OVERLAY', 'ADSB', 'SATELLITE_TRACK',
+        ):
+            p_config[section] = dict(p_config.get(section, {}))
 
         p_config['LENS_IMAGE_CIRCLE']                    = int(request.json['LENS_IMAGE_CIRCLE'])
         p_config['LENS_OFFSET_X']                        = int(request.json['LENS_OFFSET_X'])
@@ -10708,6 +10738,11 @@ class JsonImageProcessingView(JsonView):
         p_config['IMAGE_STRETCH']['MODE3_SHADOWS']       = float(request.json['IMAGE_STRETCH__MODE3_SHADOWS'])
         p_config['IMAGE_STRETCH']['MODE3_MIDTONES']      = float(request.json['IMAGE_STRETCH__MODE3_MIDTONES'])
         p_config['IMAGE_STRETCH']['MODE3_HIGHLIGHTS']    = float(request.json['IMAGE_STRETCH__MODE3_HIGHLIGHTS'])
+        p_config['IMAGE_STRETCH']['MILKYWAY_ENABLE']     = bool(request.json.get('IMAGE_STRETCH__MILKYWAY_ENABLE', p_config['IMAGE_STRETCH'].get('MILKYWAY_ENABLE', False)))
+        p_config['IMAGE_STRETCH']['MILKYWAY_MOONMODE']   = bool(request.json.get('IMAGE_STRETCH__MILKYWAY_MOONMODE', p_config['IMAGE_STRETCH'].get('MILKYWAY_MOONMODE', False)))
+        p_config['IMAGE_STRETCH']['MILKYWAY_GAMMA']      = float(request.json.get('IMAGE_STRETCH__MILKYWAY_GAMMA', p_config['IMAGE_STRETCH'].get('MILKYWAY_GAMMA', 2.2)))
+        p_config['IMAGE_STRETCH']['MILKYWAY_BAND_WIDTH'] = float(request.json.get('IMAGE_STRETCH__MILKYWAY_BAND_WIDTH', p_config['IMAGE_STRETCH'].get('MILKYWAY_BAND_WIDTH', 10.0)))
+        p_config['IMAGE_STRETCH']['MILKYWAY_FEATHER']    = float(request.json.get('IMAGE_STRETCH__MILKYWAY_FEATHER', p_config['IMAGE_STRETCH'].get('MILKYWAY_FEATHER', 60.0)))
         p_config['IMAGE_STRETCH']['SPLIT']               = False
         p_config['CFA_PATTERN']                          = str(request.json['CFA_PATTERN'])
         p_config['SCNR_ALGORITHM']                       = str(request.json['SCNR_ALGORITHM'])
@@ -11066,7 +11101,7 @@ class JsonImageProcessingView(JsonView):
                 exposure,
                 gain,
                 binning,
-                datetime.now(),
+                image_date,
                 0.0,
                 fits_entry.camera,
             )
@@ -11146,6 +11181,11 @@ class JsonImageProcessingView(JsonView):
 
 
             image_processor.colorize()
+
+
+            image_processor.milkyway_stretch(
+                time_offset=self.camera_time_offset if fits_entry.createDate else 0.0,
+            )
 
 
             image_processor.colormap()

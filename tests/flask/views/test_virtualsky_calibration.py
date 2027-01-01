@@ -12,6 +12,7 @@ import pytest
 from flask_sqlalchemy import SQLAlchemy
 
 from indi_allsky.exceptions import ConfigSaveException
+from indi_allsky import milkyway_constants
 from indi_allsky.lens_solver.calibration import displacement
 from indi_allsky.sensor_slots import SENSOR_DEFAULTS
 from tests.flask.views.test_virtualsky import run_node
@@ -35,7 +36,7 @@ def camera_models():
 @pytest.mark.parametrize('enabled', [False, True])
 @pytest.mark.parametrize('binmode', [None, 1, 2, 4])
 @pytest.mark.parametrize('dimensions', [(3000, 2000), (None, None)])
-def test_solve_endpoint_uses_real_image_binning(endpoint, camera_models, tmp_path,
+def test_solve_endpoint_uses_real_image_binning(endpoint, camera_models, tmp_path, monkeypatch,
                                               enabled, binmode, dimensions):
     app, view, namespace, saved = endpoint
     Camera, Image = camera_models
@@ -69,7 +70,7 @@ def test_solve_endpoint_uses_real_image_binning(endpoint, camera_models, tmp_pat
         calls.append((args, kwargs))
         return {'success': True, 'calibration': saved_model() if enabled else None}
 
-    namespace['IndiAllSkyLensSolver'] = lambda config: SimpleNamespace(solve=solve)
+    monkeypatch.setattr('indi_allsky.lens_solver.IndiAllSkyLensSolver', lambda config: SimpleNamespace(solve=solve))
     with app.test_request_context(json=dict(VALUES, action='solve', camera_id=7,
             timestamp=1770000000, LATITUDE_OFFSET=0, CALIBRATION_ENABLED=enabled)):
         response = app.make_response(view.dispatch_request())
@@ -131,6 +132,8 @@ def config_store(endpoint):
                  OrderedDict=OrderedDict, Path=Path, app=app, datetime=datetime,
                  timezone=timezone, ConfigSaveException=ConfigSaveException,
                  IndiAllSkyDbUserTable=MagicMock(), SENSOR_DEFAULTS=SENSOR_DEFAULTS)
+    scope.update({name: value for name, value in vars(milkyway_constants).items()
+                  if name.startswith('MILKYWAY_')})
     exec(compile(tree, str(path), 'exec'), scope)
     cls = scope['IndiAllSkyConfig']
     # Keep the real save, validation, encryption and reload paths. Only replace

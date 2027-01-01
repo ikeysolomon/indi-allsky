@@ -24,7 +24,7 @@ def endpoint():
     path = Path(__file__).resolve().parents[3] / 'indi_allsky/flask/views.py'
     tree = ast.parse(path.read_text(encoding='utf-8'))
     node = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'AjaxLensSolverView')
-    namespace = dict(BaseView=object, login_required=lambda f: f, threading=threading,
+    namespace = dict(__name__='indi_allsky.flask.views', BaseView=object, login_required=lambda f: f, threading=threading,
                      app=flask.current_app, current_user=SimpleNamespace(is_admin=True, username='test'),
                      request=flask.request, jsonify=flask.jsonify, datetime=datetime, timedelta=timedelta,
                      parseSolverRequestValues=parseSolverRequestValues,
@@ -159,7 +159,7 @@ def test_invalid_pointing_never_saves(endpoint, heading):
 
 @pytest.mark.parametrize('explicit_heading', [None, 0, 123])
 @pytest.mark.parametrize('explicit_altitude', [None, 0, 54])
-def test_solve_uses_selected_camera_orientation(endpoint, tmp_path, explicit_heading, explicit_altitude):
+def test_solve_uses_selected_camera_orientation(endpoint, tmp_path, explicit_heading, explicit_altitude, monkeypatch):
     app, view, namespace, _ = endpoint
     camera = SimpleNamespace(id=7, alt=20, data={'vs_pointing_azimuth': 250})
     image_file = tmp_path / 'sky.png'
@@ -188,7 +188,7 @@ def test_solve_uses_selected_camera_orientation(endpoint, tmp_path, explicit_hea
         calls.append((args, kwargs))
         return {'success': True}
 
-    namespace['IndiAllSkyLensSolver'] = lambda config: SimpleNamespace(solve=solve)
+    monkeypatch.setattr('indi_allsky.lens_solver.IndiAllSkyLensSolver', lambda config: SimpleNamespace(solve=solve))
     values = dict(VALUES, action='solve', camera_id=7, timestamp=1770000000, LATITUDE_OFFSET=0)
     if explicit_heading is None:
         del values['POINTING_AZIMUTH']

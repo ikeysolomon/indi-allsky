@@ -228,6 +228,7 @@ class ImageProcessor(object):
         self._draw = None
         self._stacker = None
         self._stretch_o = None
+        self._milkyway_stretch = None
         self._image_overlay_o = IndiAllSkyImageOverlay(self.config)
 
 
@@ -3981,6 +3982,37 @@ class ImageProcessor(object):
 
 
         self.image = stretched_image
+
+
+    def milkyway_stretch(self, time_offset=0.0):
+        """Blend the Milky Way enhancement onto the final image. Must run
+        after rotate_90/rotate_angle/flip_v/flip_h/crop_image -- the lens
+        solve was fit against that final, post-transform pixel space, not
+        the raw sensor orientation stretch() operates in.
+        """
+        if self.focus_mode:
+            return
+
+        if not self.config.get('IMAGE_STRETCH', {}).get('MILKYWAY_ENABLE', False):
+            return
+
+        if self._milkyway_stretch is None:
+            from .milkyway import IndiAllskyMilkyWayStretch
+            self._milkyway_stretch = IndiAllskyMilkyWayStretch(self.config)
+
+        i_ref = self.getLatestImage()
+        is_night = bool(self.night_av[constants.NIGHT_NIGHT])
+        is_moonmode = bool(self.night_av[constants.NIGHT_MOONMODE])
+
+        self.image = self._milkyway_stretch.apply(
+            self.image,
+            float(self.position_av[constants.POSITION_LATITUDE]),
+            float(self.position_av[constants.POSITION_LONGITUDE]),
+            i_ref.exp_date_utc.timestamp() - time_offset,
+            i_ref.binning,
+            moonmode=is_moonmode,
+            is_night=is_night,
+        )
 
 
     def _stretch(self, i_ref):

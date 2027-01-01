@@ -28,7 +28,7 @@ class IndiAllskyCountryFlagOverlay(object):
     coordinate is missing, the configured corner remains the fallback placement.
     """
 
-    FLAG_HEIGHT = 56
+    FLAG_HEIGHT = 112
     STAR_COUNT_RESERVED_HEIGHT = 120
     FLAG_MARGIN = 12
     DOWNLOAD_TIMEOUT = 5
@@ -36,7 +36,8 @@ class IndiAllskyCountryFlagOverlay(object):
     MAX_DOWNLOAD_BYTES = 256 * 1024
     MAX_FLAG_DIMENSION = 4096
     MAX_FLAG_PIXELS = 16 * 1024 * 1024
-    FLAG_URL = 'https://flagcdn.com/w160/{0:s}.png'
+    FLAG_SOURCE_WIDTH = 320
+    FLAG_URL = 'https://flagcdn.com/w{0:d}/{1:s}.png'
 
     def __init__(self, config):
         self.config = config
@@ -66,6 +67,11 @@ class IndiAllskyCountryFlagOverlay(object):
             raise ValueError('Country flag cache must be a PNG image')
 
         cls._validate_dimensions(flag)
+
+        # Replace flags cached at a lower resolution, which would be enlarged and
+        # look blurred. They are still rendered until the download succeeds.
+        if flag.width < cls.FLAG_SOURCE_WIDTH:
+            raise ValueError('Country flag cache resolution is too low')
 
         flag.verify()
 
@@ -113,7 +119,7 @@ class IndiAllskyCountryFlagOverlay(object):
             return True
 
         request = Request(
-            self.FLAG_URL.format(country),
+            self.FLAG_URL.format(self.FLAG_SOURCE_WIDTH, country),
             headers={'User-Agent': 'indi-allsky country flag overlay'},
         )
 

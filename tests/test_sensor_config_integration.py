@@ -74,6 +74,7 @@ def config_endpoint(monkeypatch, tmp_path):
     namespace.update({name: value for name, value in vars(overlay_constants).items()
                       if name.startswith(('MOON_OVERLAY_', 'NIGHT_SUN_', 'IMAGE_OVERLAY_'))})
     namespace.update({
+        'get_install_location': lambda: '',
         'IMAGE_LABEL_POSITION_CHOICES': IMAGE_LABEL_POSITION_CHOICES,
         'IMAGE_LABEL_POSITIONS': IMAGE_LABEL_POSITIONS,
         'IMAGE_LABEL_DEFAULT_POSITION': IMAGE_LABEL_DEFAULT_POSITION,

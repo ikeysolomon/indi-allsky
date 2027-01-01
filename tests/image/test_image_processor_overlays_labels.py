@@ -234,6 +234,42 @@ def test_get_image_label_independent_group_visibility(ol_processor):
     assert '# color:10,20,30' in hidden_first_without_preamble
 
 
+def test_location_text_is_added_above_date_and_coordinates(ol_processor):
+    ip = ol_processor
+    i_ref = make_ref(ip, np.full((64, 64, 3), 100, dtype=np.uint8))
+    place = 'Brisbane, Australia'
+    template = (
+        '# xy:15,15\nStars {stars:d}\n'
+        '# xy:-15,15\n# anchor:ra\n# color:150,0,0\n{timestamp:%Y}\n# color:100,100,0\n'
+        'Lat {latitude:+0.0f} Long {longitude:+0.0f}'
+    )
+
+    def label(template, install_location=place, enabled=True, hidden=''):
+        ip.config.update(
+            IMAGE_LABEL_TEMPLATE=template, IMAGE_LABEL_LOCATION_TEXT=enabled, IMAGE_LABEL_GROUPS_DISABLED=hidden)
+        with patch('indi_allsky.processing.get_install_location', return_value=install_location):
+            return ip.get_image_label(i_ref, [], {}).split('\n')
+
+    lines = label(template)
+    position = lines.index(place)
+    # It follows the group's directives and keeps the date and coordinates below it.
+    assert lines[position - 3:position] == ['# xy:-15,15', '# anchor:ra', '# color:150,0,0']
+    assert lines[position + 1].isdigit()
+    assert lines[position + 3].startswith('Lat ')
+    assert lines.count(place) == 1
+
+    assert place not in label(template, enabled=False)
+    assert '' not in label(template, install_location='')
+    # Hiding the group hides its location instead of moving it elsewhere.
+    assert place not in label(template, hidden='1')
+
+    dated = label('Stars {stars:d}\n# xy:0,50\n{ts:%Y}')
+    assert dated[dated.index(place) - 1] == '# xy:0,50'
+    assert label('Stars {stars:d}')[0] == place
+    assert label('Lat {latitude:0.0f}\nAt {install_location:s}').count(place) == 0
+    assert 'At ' + place in label('At {install_location:s}', enabled=False)
+
+
 def test_get_image_label_variations(ol_processor):
     ip = ol_processor
     data = np.full((64, 64, 3), 100, dtype=np.uint8)

@@ -189,6 +189,7 @@ class IndiAllSkyConfigBase(object):
         "DETECT_DRAW" : False,
         "LOGO_OVERLAY" : "",
         "IMAGE_LABEL_GROUPS_DISABLED" : "",
+        "IMAGE_LABEL_LOCATION_TEXT" : False,
         "LOGO_OVERLAY_X" : 0,
         "LOGO_OVERLAY_Y" : 0,
         "COUNTRY_FLAG" : "",

@@ -45,6 +45,7 @@ from .overlay.imageLabelPositions import (
 )
 from .overlay.lightgraphOverlay import IndiAllSkyLightgraphOverlay
 from .overlay.imageOverlay import IndiAllSkyImageOverlay
+from .install_location import get_install_location
 from .overlay.countryFlagOverlay import IndiAllskyCountryFlagOverlay
 
 from .capture_state import CameraCapabilities
@@ -3560,9 +3561,44 @@ class ImageProcessor(object):
 
         return image_label_tmpl
 
+    def _show_location_as_text(self, image_label_tmpl, install_location):
+        """Show the install location above the date and coordinates, when enabled."""
+        if (
+                not install_location
+                or not self.config.get('IMAGE_LABEL_LOCATION_TEXT', False)
+                or '{install_location' in image_label_tmpl
+        ):
+            return image_label_tmpl
+
+        lines = re.split(r'\r?\n|\\n', image_label_tmpl)
+        text_lines = [i for i, line in enumerate(lines) if line.strip() and not line.startswith('#')]
+        if not text_lines:
+            return image_label_tmpl
+
+        # Use the group with the coordinates, then the date, then the first text.
+        anchor = next((
+            i
+            for field_pattern in (r'\{(?:latitude|longitude)\b', r'\{(?:timestamp|ts)(?:_utc)?\b')
+            for i in text_lines
+            if re.search(field_pattern, lines[i])
+        ), text_lines[0])
+        group_start = max(
+            (i for i in range(anchor) if re.match(r'^\s*#\s*xy\s*:', lines[i], re.IGNORECASE)),
+            default=0,
+        )
+        # Insert after the group's directives so the text keeps its color and alignment.
+        first_text = next(i for i in text_lines if i >= group_start)
+        lines.insert(first_text, '{install_location}')
+        return '\n'.join(lines)
+
+
     def get_image_label(self, i_ref, adsb_aircraft_list, custom_hook_data):
         # gain is int, gain_f is float
         image_label_tmpl = self.config.get('IMAGE_LABEL_TEMPLATE', '{timestamp:%Y%m%d %H:%M:%S}\nExposure {exposure:0.6f}\nGain {gain_f:0.3f}\nTemp {temp:0.1f}{temp_unit:s}\nStars {stars:d}')
+
+        install_location = get_install_location()
+        # Add it before filtering so a hidden group also hides its location.
+        image_label_tmpl = self._show_location_as_text(image_label_tmpl, install_location)
 
         image_label_tmpl = self._filter_disabled_image_label_groups(image_label_tmpl)
 
@@ -3610,6 +3646,7 @@ class ImageProcessor(object):
             'detections'   : str(bool(len(i_ref.lines))),
             'owner'        : i_ref.owner,
             'location'     : i_ref.location,
+            'install_location' : install_location,
             'kpindex'      : i_ref.kpindex,
             'ovation_max'  : i_ref.ovation_max,
             'aurora_mag_bt'    : i_ref.aurora_mag_bt,

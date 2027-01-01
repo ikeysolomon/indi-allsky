@@ -223,6 +223,18 @@
                         <div id="IMAGE_EXTRA_TEXT-error" class="tw:text-error tw:text-xs tw:mt-1" style="display: none;"></div>
                     </div>
                     <div class="tw:flex tw:flex-col tw:gap-1 tw:md:col-span-2">
+                        <label class="tw:flex tw:items-center tw:justify-between tw:gap-3">
+                            <span class="tw:text-xs tw:font-bold tw:uppercase tw:tracking-wider tw:text-base-content/80">{{ form_config.IMAGE_LABEL_LOCATION_TEXT.label.text }}</span>
+                            {{ form_config.IMAGE_LABEL_LOCATION_TEXT(class='tw:toggle tw:toggle-primary tw:toggle-sm') }}
+                        </label>
+                        {% if install_location %}
+                        <span class="tw:text-xs tw:text-base-content/60">Shows <strong>{{ install_location }}</strong> above the date, latitude and longitude. This is the time zone selected during setup, so it may be a nearby city. Add <code>{install_location}</code> to the template to place it yourself.</span>
+                        {% else %}
+                        <span class="tw:text-xs tw:text-base-content/60">This system's time zone does not name a place, so nothing is added when this is on. Select a city as the system time zone to use it.</span>
+                        {% endif %}
+                        <div id="IMAGE_LABEL_LOCATION_TEXT-error" class="tw:text-error tw:text-xs" style="display: none;"></div>
+                    </div>
+                    <div class="tw:flex tw:flex-col tw:gap-1 tw:md:col-span-2">
                         <span class="tw:text-xs tw:font-bold tw:uppercase tw:tracking-wider tw:text-base-content/80">{{ form_config.IMAGE_LABEL_TEMPLATE.label.text }}</span>
                         {{ form_config.IMAGE_LABEL_TEMPLATE(class='tw:textarea tw:textarea-bordered tw:bg-base-100 tw:text-base-content tw:w-full tw:text-xs tw:font-mono', rows='28', spellcheck='true', autocapitalize='off', autocomplete='off', aria_describedby='IMAGE_LABEL_TEMPLATE-validation') }}
                         <span class="tw:text-[0.625rem] tw:text-base-content/40">Image-label template using Python format syntax. See the Image Labels wiki for available variables.</span>

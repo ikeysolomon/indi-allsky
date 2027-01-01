@@ -4851,6 +4851,7 @@ class ConfigView(FormView):
 
         form_data.update(sensor_form_data(self.indi_allsky_config))
         context['form_config'] = IndiAllskyConfigForm(data=form_data)
+        context['image_label_default_template'] = self._indi_allsky_config_obj.base_config['IMAGE_LABEL_TEMPLATE']
         context['image_label_position_choices'] = IMAGE_LABEL_POSITION_CHOICES
         context['image_label_positions'] = IMAGE_LABEL_POSITIONS
         context['image_label_default_position'] = IMAGE_LABEL_DEFAULT_POSITION
@@ -11144,6 +11145,7 @@ class JsonImageProcessingView(JsonView):
         if overlay_preview:
             # A single reference frame keeps the preview independent of camera history.
             p_config['IMAGE_STACK_COUNT'] = 1
+            p_config['CCD_BIT_DEPTH'] = 0  # the example is 8-bit, whatever the camera uses
         p_config['FISH2PANO']['ENABLE']                  = bool(request.json['FISH2PANO__ENABLE'])
         p_config['FISH2PANO']['DIAMETER']                = int(request.json['FISH2PANO__DIAMETER'])
         p_config['FISH2PANO']['ROTATE_ANGLE']            = int(request.json['FISH2PANO__ROTATE_ANGLE'])
@@ -11505,23 +11507,28 @@ class JsonImageProcessingView(JsonView):
                 )
 
 
-            image_processor.calibrate()
+            # The example is a finished 8-bit photo. Processing it again with raw-image
+            # settings can turn it black or white, so the overlay preview applies only
+            # the steps that affect geometry.
+            if not overlay_preview:
+                image_processor.calibrate()
 
-            image_processor.fix_holes_early()
+                image_processor.fix_holes_early()
 
             image_processor.debayer()  # populates self.opencv_data
 
             image_processor.stack()  # populates self.image
 
-            image_processor.denoise()
+            if not overlay_preview:
+                image_processor.denoise()
 
-            image_processor.stretch()
+                image_processor.stretch()
 
-            if p_config['NIGHT_CONTRAST_ENHANCE']:
-                if p_config.get('CONTRAST_ENHANCE_16BIT'):
-                    image_processor.contrast_clahe_16bit()
+                if p_config['NIGHT_CONTRAST_ENHANCE']:
+                    if p_config.get('CONTRAST_ENHANCE_16BIT'):
+                        image_processor.contrast_clahe_16bit()
 
-                    message_list.append('16-bit CLAHE')
+                        message_list.append('16-bit CLAHE')
 
 
             image_processor.convert_16bit_to_8bit()
@@ -11549,39 +11556,41 @@ class JsonImageProcessingView(JsonView):
             # crop
             image_processor.crop_image()
 
-            # green removal
-            image_processor.scnr()
+            if not overlay_preview:
+                # green removal
+                image_processor.scnr()
 
 
-            # white balance
-            image_processor.white_balance_mtf()
-            image_processor.white_balance_manual_bgr()
-            image_processor.white_balance_auto_bgr()
+                # white balance
+                image_processor.white_balance_mtf()
+                image_processor.white_balance_manual_bgr()
+                image_processor.white_balance_auto_bgr()
 
 
-            # saturation
-            image_processor.saturation_adjust()
+                # saturation
+                image_processor.saturation_adjust()
 
 
-            # gamma correction
-            image_processor.apply_gamma_correction()
+                # gamma correction
+                image_processor.apply_gamma_correction()
 
 
-            # sharpening (unsharp mask)
-            image_processor.sharpen()
+                # sharpening (unsharp mask)
+                image_processor.sharpen()
 
 
-            if p_config['NIGHT_CONTRAST_ENHANCE']:
-                if not p_config.get('CONTRAST_ENHANCE_16BIT'):
-                    image_processor.contrast_clahe()
+                if p_config['NIGHT_CONTRAST_ENHANCE']:
+                    if not p_config.get('CONTRAST_ENHANCE_16BIT'):
+                        image_processor.contrast_clahe()
 
-                    message_list.append('CLAHE Contrast Enhance')
+                        message_list.append('CLAHE Contrast Enhance')
 
 
             image_processor.colorize()
 
 
-            image_processor.colormap()
+            if not overlay_preview:
+                image_processor.colormap()
 
 
             image_processor.apply_image_circle_mask(i_ref.binning)

@@ -237,6 +237,7 @@ class CaptureWorker(Process):
         validate_config(config)
         self.moon_composite_suspended = False
         self.moon_composite_retry_blocked = False
+        self.moon_composite_retry_after = 0.0
         self.moon_composite_failures = 0
         self.error_q = error_q
         self.capture_q = capture_q
@@ -459,7 +460,6 @@ class CaptureWorker(Process):
                     ### Change between day and night
 
                     if bool(self.night_av[constants.NIGHT_NIGHT]):
-                        self.moon_composite_retry_blocked = False
                     self.reconfigure_camera = True
 
                     # update transition time
@@ -503,8 +503,6 @@ class CaptureWorker(Process):
                 elif self.night and bool(self.night_av[constants.NIGHT_MOONMODE]) != self.moonmode:
                     # Switch between night non-moonmode and moonmode
                     if bool(self.night_av[constants.NIGHT_MOONMODE]):
-                        # A failed bracket gets one fresh opportunity after Moon Mode restarts.
-                        self.moon_composite_retry_blocked = False
                     self.reconfigure_camera = True
 
                 elif loop_start_time > self.next_forced_transition_time:
@@ -2485,6 +2483,7 @@ class CaptureWorker(Process):
     def _recoverMoonComposite(self, reason):
         self.moon_composite_failures += 1
         self.moon_composite_retry_blocked = True
+        self.moon_composite_retry_after = time.monotonic() + 600.0
         suspend = self.moon_composite_failures >= 3
         if suspend:
             self.moon_composite_suspended = True
@@ -2524,6 +2523,8 @@ class CaptureWorker(Process):
         logger.info('Taking %0.6fs exposure (gain %0.3f / bin %d)', exposure, gain, binning)
 
         moon = self.config.get('MOON_COMPOSITE', {})
+        if self.moon_composite_retry_blocked and time.monotonic() >= self.moon_composite_retry_after:
+            self.moon_composite_retry_blocked = False
         bracket = (
             moon.get('ENABLE') and not self.moon_composite_suspended
             and not self.moon_composite_retry_blocked and self.night and self.moonmode

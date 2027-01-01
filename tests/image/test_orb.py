@@ -451,6 +451,8 @@ def test_orb_marker_bounds_are_recorded_and_reset(base_config):
     assert gen.last_bounds['sun'] == [10, 20, 21, 21]
     assert gen.last_bounds['moon'] == [70, 50, 21, 21]
 
+    # Ticks on opposite edges must not grow the marker to the whole image,
+    # which would leave the composition editor no free place to drop anything.
     gen.drawEdgeLine_opencv(image, (0, 40), [0, 255, 0])
-    assert gen.last_bounds['sun'][1] <= 40
-    assert gen.last_bounds['sun'][3] >= 21
+    gen.drawEdgeLine_opencv(image, (120, 90), [0, 255, 0])
+    assert gen.last_bounds['sun'] == [10, 20, 21, 21]

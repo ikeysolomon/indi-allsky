@@ -39,6 +39,7 @@ from .. import dark_automation
 from ..lens_solver import IndiAllSkyLensSolver
 from ..lens_solver import parseSolverRequestValues
 from ..lens_solver import applySolvedValuesToConfig
+from ..lens_solver.calibration import pipelineSignature
 from ..panorama import panoramaSourceCircleClipped
 from ..panorama import validatePanoramaMiniTimelapseRequest
 from ..dark_library import DarkInventoryFrame
@@ -3849,6 +3850,8 @@ class ConfigView(FormView):
             'CCD_CONFIG__NIGHT__BINNING'     : self.indi_allsky_config.get('CCD_CONFIG', {}).get('NIGHT', {}).get('BINNING', 1),
             'CCD_CONFIG__MOONMODE__GAIN'     : round(self.indi_allsky_config.get('CCD_CONFIG', {}).get('MOONMODE', {}).get('GAIN', 75.0), 3),  # limit to 3 decimals
             'CCD_CONFIG__MOONMODE__BINNING'  : self.indi_allsky_config.get('CCD_CONFIG', {}).get('MOONMODE', {}).get('BINNING', 1),
+            'MOON_COMPOSITE__ENABLE'        : self.indi_allsky_config.get('MOON_COMPOSITE', {}).get('ENABLE', False),
+            'MOON_COMPOSITE__EXPOSURE'      : self.indi_allsky_config.get('MOON_COMPOSITE', {}).get('EXPOSURE', 0.001),
             'CCD_CONFIG__DAY__GAIN'          : round(self.indi_allsky_config.get('CCD_CONFIG', {}).get('DAY', {}).get('GAIN', 0.0), 3),  # limit to 3 decimals
             'CCD_CONFIG__DAY__BINNING'       : self.indi_allsky_config.get('CCD_CONFIG', {}).get('DAY', {}).get('BINNING', 1),
             'CCD_CONFIG__EXPOSURE_CLASSNAME' : self.indi_allsky_config.get('CCD_CONFIG', {}).get('EXPOSURE_CLASSNAME', 'exposure_basic'),
@@ -4865,6 +4868,12 @@ class AjaxConfigView(BaseView):
         self.indi_allsky_config['CCD_CONFIG']['NIGHT']['BINNING']       = int(request.json['CCD_CONFIG__NIGHT__BINNING'])
         self.indi_allsky_config['CCD_CONFIG']['MOONMODE']['GAIN']       = float(round(float(request.json['CCD_CONFIG__MOONMODE__GAIN']), 3))  # limit to 3 decimals
         self.indi_allsky_config['CCD_CONFIG']['MOONMODE']['BINNING']    = int(request.json['CCD_CONFIG__MOONMODE__BINNING'])
+        if 'MOON_COMPOSITE__ENABLE' in request.json:
+            self.indi_allsky_config['MOON_COMPOSITE'] = {
+                'ENABLE': form_config.MOON_COMPOSITE__ENABLE.data,
+                'EXPOSURE': form_config.MOON_COMPOSITE__EXPOSURE.data,
+                'SEARCH_MARGIN': self.indi_allsky_config.get('MOON_COMPOSITE', {}).get('SEARCH_MARGIN', 0.2),
+            }
         self.indi_allsky_config['CCD_CONFIG']['DAY']['GAIN']            = float(round(float(request.json['CCD_CONFIG__DAY__GAIN']), 3))  # limit to 3 decimals
         self.indi_allsky_config['CCD_CONFIG']['DAY']['BINNING']         = int(request.json['CCD_CONFIG__DAY__BINNING'])
         self.indi_allsky_config['CCD_CONFIG']['EXPOSURE_CLASSNAME']     = str(request.json['CCD_CONFIG__EXPOSURE_CLASSNAME'])
@@ -9381,11 +9390,63 @@ class AjaxLensSolverView(BaseView):
         if error:
             return jsonify({'success': False, 'message': error}), 400
 
+        from indi_allsky.moon_sky import alignment_values, image_geometry
+
         reload_on_save = request.json.get('RELOAD_ON_SAVE', False)
         if not isinstance(reload_on_save, bool):
             return jsonify({'success': False, 'message': 'RELOAD_ON_SAVE must be a boolean'}), 400
 
+        alignment = {'source': 'manual', 'timestamp': datetime.now().timestamp()}
+        if 'camera_id' in request.json:
+            try:
+                if isinstance(request.json['camera_id'], bool):
+                    raise ValueError
+                camera_id = int(request.json['camera_id'])
+                if not 0 < camera_id < 2**63:
+                    raise ValueError
+            except (TypeError, ValueError, OverflowError):
+                return jsonify({'success': False, 'message': 'Invalid camera_id'}), 400
+            camera = IndiAllSkyDbCameraTable.query.filter(IndiAllSkyDbCameraTable.id == camera_id).first()
+            if camera is None:
+                return jsonify({'success': False, 'message': 'Unknown camera'}), 400
+            alignment['camera_uuid'] = camera.uuid
+            if 'timestamp' in request.json:
+                try:
+                    if isinstance(request.json['timestamp'], bool):
+                        raise ValueError
+                    timestamp = int(request.json['timestamp'])
+                    ts_dt = datetime.fromtimestamp(timestamp)
+                    ts_dt_end = ts_dt + timedelta(seconds=1)
+                except (TypeError, ValueError, OverflowError, OSError):
+                    return jsonify({'success': False, 'message': 'Invalid timestamp'}), 400
+                image_entry = IndiAllSkyDbImageTable.query\
+                    .filter(IndiAllSkyDbImageTable.camera_id == camera_id)\
+                    .filter(IndiAllSkyDbImageTable.createDate >= ts_dt)\
+                    .filter(IndiAllSkyDbImageTable.createDate < ts_dt_end)\
+                    .first()
+                if image_entry is None:
+                    return jsonify({'success': False, 'message': 'Reference image not found; refresh VirtualSky before saving'}), 400
+                binning = image_entry.binmode or 1
+                alignment['binning'] = binning
+                if camera.width and camera.height:
+                    sensor_shape = (camera.height // binning, camera.width // binning)
+                    try:
+                        _, shape = image_geometry(self.indi_allsky_config, sensor_shape, binning)
+                    except ValueError as e:
+                        return jsonify({'success': False, 'message': str(e)}), 400
+                    alignment['sensor_shape'] = list(sensor_shape)
+                    alignment['image_size'] = list(shape[1::-1])
+                else:
+                    app.logger.warning('Saved VirtualSky reference has no camera sensor dimensions; Moon guidance requires unchanged binning')
+            else:
+                app.logger.warning('VirtualSky save has no reference timestamp; Moon guidance will use capture dimensions')
+        else:
+            app.logger.warning('Legacy VirtualSky save has no camera reference; Moon guidance will use capture dimensions')
+
         applySolvedValuesToConfig(self.indi_allsky_config, values)
+        alignment['pipeline'] = pipelineSignature(self.indi_allsky_config)
+        alignment['geometry'] = alignment_values(self.indi_allsky_config)
+        self.indi_allsky_config['VIRTUALSKY']['ALIGNMENT'] = alignment
 
         # do NOT reassign `self._indi_allsky_config_obj.config = self.indi_allsky_config` here:
         # the setter rebuilds `_config` as a new OrderedDict, breaking the object identity the
@@ -9403,7 +9464,7 @@ class AjaxLensSolverView(BaseView):
             }
             return jsonify(error_data), 400
 
-        message = 'Saved lens calibration to config. Note: saving Azimuth Angle also moves the cardinal-direction (N/E/S/W) labels burned into future images.'
+        message = 'Saved lens calibration and Moon search alignment to config. No automatic star solve is required to use this saved alignment. Note: saving Azimuth Angle also moves the cardinal-direction (N/E/S/W) labels burned into future images.'
 
         if reload_on_save:
             self._miscDb.setState('STATUS', constants.STATUS_RELOADING)

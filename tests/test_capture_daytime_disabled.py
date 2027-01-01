@@ -67,6 +67,11 @@ def _make_worker(monkeypatch, config, states):
         configureCcdDevice=lambda *_args, **_kwargs: None,
         disconnectServer=lambda: None,
         getCcdExposureStatus=lambda: (True, 'Idle'),
+        clearMoonComposite=lambda: None,
+        moonCompositeInProgress=lambda: False,
+        moonCompositeFailure=lambda: None,
+        continueMoonComposite=lambda: False,
+        abortCcdExposure=lambda: None,
     )
 
     worker._dateCalcs = SimpleNamespace(

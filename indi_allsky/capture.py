@@ -233,6 +233,9 @@ class CaptureWorker(Process):
         self.camera_ready = Event()  # set when the camera is initialized
 
         self.config = config
+        from .moon import validate_config
+        validate_config(config)
+        self.moon_composite_suspended = False
         self.error_q = error_q
         self.capture_q = capture_q
         self.image_q = image_q
@@ -363,6 +366,9 @@ class CaptureWorker(Process):
             tb = traceback.format_exc()
             self.error_q.put((str(e), tb))
             raise e
+        finally:
+            if self.indiclient and self.config.get('CAMERA_INTERFACE') == 'indi':
+                self.indiclient.clearMoonComposite()
 
 
 
@@ -393,6 +399,8 @@ class CaptureWorker(Process):
         frame_start_time = time.time()
         waiting_for_frame = False
         waiting_for_sqm_frame = False
+        if self.config.get('CAMERA_INTERFACE') == 'indi':
+            self.indiclient.clearMoonComposite()
         waiting_for_frame_busy_seen = False
 
         camera_ready_time = time.time()
@@ -425,6 +433,7 @@ class CaptureWorker(Process):
 
             if self.indiclient.disconnected:
                 logger.error('indiclient indicates indiserver disconnected, restarting capture process')
+                self._clearMoonCompositeOnCameraLoss()
                 return
 
 
@@ -433,6 +442,7 @@ class CaptureWorker(Process):
                 # If a [USB] camera is disconnected, it should automatically be detected when reconnected
                 # Older than 2.1.7 requires indiserver to be restarted
                 logger.error('indiclient indicates the camera has been removed, restarting capture process')
+                self._clearMoonCompositeOnCameraLoss()
                 return
 
 
@@ -617,7 +627,15 @@ class CaptureWorker(Process):
                             expire=timedelta(minutes=60),
                         )
 
-                        self.indiclient.abortCcdExposure()
+                        if (
+                            self.config.get('CAMERA_INTERFACE') == 'indi'
+                            and self.indiclient.moonCompositeInProgress()
+                        ):
+                            self._recoverMoonComposite('bracket timed out')
+                            camera_ready_time = time.time()
+                            next_frame_time = camera_ready_time
+                        else:
+                            self.indiclient.abortCcdExposure()
                         exposure_aborted = True
 
 
@@ -657,7 +675,17 @@ class CaptureWorker(Process):
                         exposure_state = 'Aborted'
                         waiting_for_frame = False
                         waiting_for_sqm_frame = False
+                        if self.config.get('CAMERA_INTERFACE') == 'indi':
+                            self.indiclient.clearMoonComposite()
 
+                    if self.config.get('CAMERA_INTERFACE') == 'indi':
+                        failure = self.indiclient.moonCompositeFailure()
+                        if failure:
+                            self._recoverMoonComposite(failure)
+                            now_time = time.time()
+                            camera_ready_time = next_frame_time = now_time
+                            camera_ready = True
+                            waiting_for_frame = waiting_for_sqm_frame = False
 
                     if not camera_ready:
                         continue
@@ -679,6 +707,13 @@ class CaptureWorker(Process):
 
 
                     if waiting_for_frame:
+                        if (
+                            not self._shutdown and self.config.get('CAMERA_INTERFACE') == 'indi'
+                            and self._continueMoonComposite()
+                        ):
+                            camera_ready = False
+                            continue
+
                         frame_elapsed = now_time - frame_start_time
                         frame_delta = frame_elapsed - self._expUtils.EXPOSURE_CURRENT
 
@@ -1249,6 +1284,9 @@ class CaptureWorker(Process):
         # prevent python/C float conversion errors
         ccd_min_exp = math.ceil(float(ccd_info['CCD_EXPOSURE']['CCD_EXPOSURE_VALUE']['min']) * 1000000) / 1000000
         ccd_max_exp = math.floor(float(ccd_info['CCD_EXPOSURE']['CCD_EXPOSURE_VALUE']['max']) * 1000000) / 1000000
+        moon = self.config.get('MOON_COMPOSITE', {})
+        if moon.get('ENABLE') and not ccd_min_exp <= moon.get('EXPOSURE', 0.001) <= ccd_max_exp:
+            raise ValueError('MOON_COMPOSITE EXPOSURE is outside the camera exposure limits')
 
 
         #ccd_min_exp = float(ccd_info['CCD_EXPOSURE']['CCD_EXPOSURE_VALUE']['min'])
@@ -2417,11 +2455,77 @@ class CaptureWorker(Process):
         self.video_q.put({'task_id' : task.id})
 
 
+    def _clearMoonCompositeOnCameraLoss(self):
+        if self.config.get('CAMERA_INTERFACE') == 'indi':
+            self.indiclient.clearMoonComposite()
+
+
+    def _continueMoonComposite(self):
+        settings = self.config.get('MOON_COMPOSITE', {})
+        active = (
+            settings.get('ENABLE') and self.night and self.moonmode and not self.focus_mode
+        )
+        if not active:
+            if self.indiclient.moonCompositeInProgress():
+                logger.info('Moon composite no longer active; preserving the long exposure without lunar replacement')
+                self.indiclient.clearMoonComposite()
+            return False
+        return self.indiclient.continueMoonComposite()
+
+
+    def _recoverMoonComposite(self, reason):
+        logger.error(
+            'Moon composite suspended until configuration reload/restart: %s. '
+            'Resetting capture connection before resuming ordinary long exposures.',
+            reason,
+        )
+        self.moon_composite_suspended = True
+        long_request = self.indiclient.clearMoonComposite()
+        self.indiclient.abortCcdExposure()
+        self.indiclient.disconnectServer()
+        attempts = 3
+        for attempt in range(1, attempts + 1):
+            try:
+                with app.app_context():
+                    self._initialize()
+                    self.indiclient.waitForCcdExposureReady(self.exposure_timeout)
+                    self._pre_run_tasks()
+                break
+            except (IndiServerException, CameraException, TimeOutException, RuntimeError) as e:
+                if attempt == attempts:
+                    raise
+                logger.error('Camera reconnect %d/%d failed: %s', attempt, attempts, e)
+                self.indiclient.disconnectServer()
+                time.sleep(5)
+        if long_request is not None:
+            exposure, gain, binning = long_request
+            self._expUtils.EXPOSURE_NEXT = exposure
+            self._expUtils.GAIN_NEXT = gain
+            self._expUtils.BINNING_NEXT = binning
+        self.reconfigure_camera = True
+
+
     def shoot(self, exposure, gain, binning, sync=True, timeout=None, sqm_exposure=False):
         # sqm used for an image taking at a specific exposure/gain for a controlled SQM measurement
         logger.info('Taking %0.6fs exposure (gain %0.3f / bin %d)', exposure, gain, binning)
 
-        self.indiclient.setCcdExposure(exposure, gain, binning, sync=sync, timeout=timeout, sqm_exposure=sqm_exposure)
+        moon = self.config.get('MOON_COMPOSITE', {})
+        bracket = (
+            moon.get('ENABLE') and not self.moon_composite_suspended and self.night and self.moonmode
+            and not self.focus_mode and not sqm_exposure and not sync
+            and exposure > moon.get('EXPOSURE', 0.001)
+        )
+        if bracket:
+            self.indiclient.beginMoonComposite(exposure, gain, binning)
+
+        try:
+            self.indiclient.setCcdExposure(exposure, gain, binning, sync=sync, timeout=timeout, sqm_exposure=sqm_exposure)
+        except Exception as exc:
+            if bracket:
+                self.indiclient.failMoonComposite('unable to start long Moon exposure: {0}'.format(exc))
+                logger.exception('Moon bracket failed while starting long exposure')
+                return
+            raise
 
 
     def setTimeSystemd(self, new_datetime_utc):

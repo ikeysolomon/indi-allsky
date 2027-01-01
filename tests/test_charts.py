@@ -1020,6 +1020,16 @@ def saved_chart_worker():
     methods += [node for node in charts.body if isinstance(node, ast.FunctionDef) and node.name == 'render_capture_charts']
     exec(compile(ast.Module(body=methods, type_ignores=[]), 'production-saved-chart-worker', 'exec'), namespace)
     process_image = next(node for node in owner.body if isinstance(node, ast.FunctionDef) and node.name == 'processImage')
+    # Some branches wrap processImage() to guarantee cleanup and delegate the
+    # actual frame-processing body to _processImage(). Inspect that body when
+    # present so ordering assertions cover the production calls.
+    process_image_impl = next(
+        (node for node in owner.body if isinstance(node, ast.FunctionDef) and node.name == '_processImage'),
+        None,
+    )
+    if process_image_impl is not None:
+        process_image = process_image_impl
+
     calls = {(node.func.id if isinstance(node.func, ast.Name) else node.func.attr): node.lineno
              for node in ast.walk(process_image) if isinstance(node, ast.Call) and (
                  isinstance(node.func, ast.Name) and node.func.id == 'render_capture_charts' or

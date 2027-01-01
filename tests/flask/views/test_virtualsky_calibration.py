@@ -12,7 +12,9 @@ import pytest
 from flask_sqlalchemy import SQLAlchemy
 
 from indi_allsky.exceptions import ConfigSaveException
+from indi_allsky import moon_constants
 from indi_allsky.lens_solver.calibration import displacement
+from indi_allsky.moon_sky import MoonSkyGuide, alignment_values
 from indi_allsky.sensor_slots import SENSOR_DEFAULTS
 from tests.flask.views.test_virtualsky import run_node
 from tests.lens_solver.test_calibration import saved_model
@@ -131,6 +133,8 @@ def config_store(endpoint):
                  OrderedDict=OrderedDict, Path=Path, app=app, datetime=datetime,
                  timezone=timezone, ConfigSaveException=ConfigSaveException,
                  IndiAllSkyDbUserTable=MagicMock(), SENSOR_DEFAULTS=SENSOR_DEFAULTS)
+    scope.update({name: value for name, value in vars(moon_constants).items()
+                  if name.startswith('MOON_')})
     exec(compile(tree, str(path), 'exec'), scope)
     cls = scope['IndiAllSkyConfig']
     # Keep the real save, validation, encryption and reload paths. Only replace
@@ -162,6 +166,13 @@ def test_calibration_survives_real_config_save_and_reload(config_store, version)
             response = app.make_response(view.dispatch_request())
         assert response.status_code == 200, response.get_json()
         reloaded = cls()
+        alignment = reloaded.config['VIRTUALSKY']['ALIGNMENT']
+        assert alignment['source'] == 'manual'
+        assert alignment['geometry'] == alignment_values(reloaded.config)
+        assert MoonSkyGuide(reloaded.config).is_aligned(SimpleNamespace(
+            camera_uuid='test-camera', binning=1,
+            hdulist=[SimpleNamespace(data=SimpleNamespace(shape=(1520, 2028)))],
+        ))
         assert reloaded.config['VIRTUALSKY']['CALIBRATION'] == calibration
         assert reloaded.config['VIRTUALSKY']['CALIBRATION_ENABLED'] is enabled
         assert reloaded.config['VIRTUALSKY']['RADIAL_DISTORTION'] == (0.08 if version == 2 else 0)

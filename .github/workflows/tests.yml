@@ -50,17 +50,17 @@ jobs:
       - name: Install System Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \\
-            libindi-dev \\
-            swig \\
-            libnova-dev \\
-            libcfitsio-dev \\
-            libcurl4-openssl-dev \\
-            libdbus-1-dev \\
-            libglib2.0-dev \\
-            libsystemd-dev \\
-            pkg-config \\
-            ffmpeg \\
+          sudo apt-get install -y --no-install-recommends \
+            libindi-dev \
+            swig \
+            libnova-dev \
+            libcfitsio-dev \
+            libcurl4-openssl-dev \
+            libdbus-1-dev \
+            libglib2.0-dev \
+            libsystemd-dev \
+            pkg-config \
+            ffmpeg \
             gifsicle
 
       - name: Set up Python ${{ matrix.python-version }}

@@ -1681,6 +1681,7 @@ def test_moon_composite_failures_survive_normal_frames_and_retry_after_ten_minut
     assert client._moon_capture.long_request is None
     assert worker.moon_composite_failures == 1
 
+    client.clearMoonComposite()
     now[0] = 700.0
     worker.shoot(0.1, 75, 1, sync=False)
     assert client._moon_capture.long_request == (0.1, 75, 1)

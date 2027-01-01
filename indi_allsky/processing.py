@@ -1954,8 +1954,12 @@ class ImageProcessor(object):
                 if not exposure_matches(reported_exposure(hdu.header), frame['exposure']):
                     raise ValueError('short FITS EXPTIME/EXPOSURE is missing or differs from the request; check driver metadata')
 
+                # Read through FITS section access in guided mode. This keeps the
+                # opened HDU lazy while giving the calibration pipeline an independent
+                # full-frame array; the lunar decoder below still receives only its ROI.
+                short_data = hdu.section[:] if guide is not None else hdu.data
                 short_ref = copy.copy(i_ref)
-                short_ref._hdulist = [SimpleNamespace(data=hdu.data, header=hdu.header)]
+                short_ref._hdulist = [SimpleNamespace(data=short_data, header=hdu.header)]
                 short_ref._exposure = float(frame['exposure'])
                 short_ref._exp_elapsed = frame.get('exp_elapsed', frame['exposure'])
                 short_ref.calibrated = False

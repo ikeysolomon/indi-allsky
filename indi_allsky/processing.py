@@ -1,4 +1,5 @@
 import io
+import copy
 import re
 from pathlib import Path
 from datetime import datetime
@@ -1913,10 +1914,10 @@ class ImageProcessor(object):
                 # repair and dark/manual-offset calibration used for normal frames.
                 # Keep the long-frame ImageRef untouched: the two exposures have
                 # different calibration requirements.
-                short_ref = SimpleNamespace(**vars(i_ref))
-                short_ref.hdulist = [SimpleNamespace(data=hdu.data, header=hdu.header)]
-                short_ref.exposure = frame['exposure']
-                short_ref.exp_elapsed = frame.get('exp_elapsed', frame['exposure'])
+                short_ref = copy.copy(i_ref)
+                short_ref._hdulist = [SimpleNamespace(data=hdu.data, header=hdu.header)]
+                short_ref._exposure = float(frame['exposure'])
+                short_ref._exp_elapsed = frame.get('exp_elapsed', frame['exposure'])
                 short_ref.calibrated = False
                 short_ref.hole_mask = None
                 self.correct_asi676mc_frame(short_ref)
@@ -1968,9 +1969,9 @@ class ImageProcessor(object):
                         my, mx = numpy.nonzero(replacement_mask)
                         expected = (offset_x + roi[0] + float(mx.mean()), offset_y + roi[1] + float(my.mean()))
                         if len(hdu.shape) == 2:
-                            sensor = hdu.section[offset_y:bottom, offset_x:right]
+                            sensor = hdu.data[..., offset_y:bottom, offset_x:right]
                         else:
-                            sensor = hdu.section[:, offset_y:bottom, offset_x:right]
+                            sensor = hdu.data[..., offset_y:bottom, offset_x:right]
                     else:
                         sensor = hdu.data
                     if int(hdu.header['BITPIX']) == 8:

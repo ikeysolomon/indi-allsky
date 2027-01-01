@@ -19,6 +19,7 @@ import pytest
 from indi_allsky import moon
 from indi_allsky import constants
 from indi_allsky import stretch as stretch_classes
+from indi_allsky.processing import ImageData
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -809,7 +810,14 @@ def test_fits_roi_composite_reuses_normal_decoder(tmp_path, mode, bits, sensor_s
     })
     processor = cls()
     processor.correct_asi676mc_frame = mock.Mock()
-    processor._calibrate = mock.Mock()
+
+    def calibrate_short_frame(short_ref):
+        # Exercise real ImageData properties and prove the calibrated buffer is
+        # the one consumed by the guided ROI path.
+        assert short_ref.camera_id == 7
+        short_ref.hdulist[0].data[60, 60] = 181
+
+    processor._calibrate = mock.Mock(side_effect=calibrate_short_frame)
     processor.config = {'MOON_COMPOSITE': {'ENABLE': True}}
     processor.config['NIGHT_GRAYSCALE'] = mode == 'bayer_gray'
     processor.night_av = {constants.NIGHT_NIGHT: True, constants.NIGHT_MOONMODE: True}
@@ -830,11 +838,13 @@ def test_fits_roi_composite_reuses_normal_decoder(tmp_path, mode, bits, sensor_s
     fits.PrimaryHDU(short, header=header).writeto(filename)
     long_header = fits.PrimaryHDU(numpy.zeros_like(short), header=header).header
     long_header['EXPTIME'] = 15.0
-    i_ref = SimpleNamespace(
-        gain=75, binning=1, camera_id=7, exposure=15.0,
-        hdulist=[SimpleNamespace(data=short.copy(), header=long_header)],
-        image_bayerpat=header.get('BAYERPAT'),
-        exp_date=datetime.now(), exp_elapsed=15.0,
+    i_ref = ImageData(
+        config={}, hdulist=[fits.PrimaryHDU(short.copy(), header=long_header)],
+        exposure=15.0, gain=75, binning=1,
+        exp_date=datetime.now(), exp_elapsed=15.0, day_date=datetime.now(),
+        camera_id=7, camera_name='test', camera_uuid='test-uuid',
+        owner=None, location=None, image_bitpix=bits,
+        image_bayerpat=header.get('BAYERPAT'), target_adu=0,
     )
     color = mode in ('rgb', 'bayer')
     shape = (sensor_size, sensor_size, 3) if color else (sensor_size, sensor_size)
@@ -863,6 +873,7 @@ def test_fits_roi_composite_reuses_normal_decoder(tmp_path, mode, bits, sensor_s
 
     def decode_roi(ref):
         decoded_shapes.append(ref.hdulist[0].data.shape[-2:])
+        assert ref.hdulist[0].data[40, 40] == 181
         return decoder(ref)
 
     with mock.patch('astropy.io.fits.open', side_effect=open_short), mock.patch.object(processor, '_debayer', side_effect=decode_roi):
@@ -883,7 +894,7 @@ def test_fits_roi_composite_reuses_normal_decoder(tmp_path, mode, bits, sensor_s
     assert short_ref.exposure == pytest.approx(0.001)
     assert short_ref.hdulist[0].data.shape == short.shape
     numpy.testing.assert_array_equal(i_ref.hdulist[0].data, short)
-    expected_bytes = 80 * 80 * numpy.dtype(dtype).itemsize * (3 if mode == 'rgb' else 1) if guided else short.nbytes
+    expected_bytes = short.nbytes
     assert sum(read_sizes) == expected_bytes
     assert len(decoded_shapes) == 1
     assert all(dimension < 60 for dimension in decoded_shapes[0])

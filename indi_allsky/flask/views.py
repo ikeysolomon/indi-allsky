@@ -56,6 +56,7 @@ from ..dark_library import validate_temperature_range
 from ..capture_state import CameraCapabilities
 from ..capture_state import build_effective_capture_state
 from ..temperature import resolve_temperature
+from ..install_location import get_install_location
 from ..overlay.countryFlagChoices import (
     COUNTRY_FLAG_CHOICES, COUNTRY_FLAG_DEFAULT_POSITION, COUNTRY_FLAG_POSITIONS,
 )
@@ -4146,6 +4147,7 @@ class ConfigView(FormView):
             'VARLIB_FOLDER'                  : self.indi_allsky_config.get('VARLIB_FOLDER', '/var/lib/indi-allsky'),
             'IMAGE_LABEL_TEMPLATE'           : self.indi_allsky_config.get('IMAGE_LABEL_TEMPLATE', ''),
             'IMAGE_LABEL_GROUPS_DISABLED'    : self.indi_allsky_config.get('IMAGE_LABEL_GROUPS_DISABLED', ''),
+            'IMAGE_LABEL_LOCATION_TEXT'      : self.indi_allsky_config.get('IMAGE_LABEL_LOCATION_TEXT', False),
             'IMAGE_EXTRA_TEXT'               : self.indi_allsky_config.get('IMAGE_EXTRA_TEXT', ''),
             'IMAGE_ROTATE'                   : self.indi_allsky_config.get('IMAGE_ROTATE', ''),
             'IMAGE_ROTATE_ANGLE'             : self.indi_allsky_config.get('IMAGE_ROTATE_ANGLE', 0),
@@ -4851,6 +4853,7 @@ class ConfigView(FormView):
 
         form_data.update(sensor_form_data(self.indi_allsky_config))
         context['form_config'] = IndiAllskyConfigForm(data=form_data)
+        context['install_location'] = get_install_location()
         context['image_label_position_choices'] = IMAGE_LABEL_POSITION_CHOICES
         context['image_label_positions'] = IMAGE_LABEL_POSITIONS
         context['image_label_default_position'] = IMAGE_LABEL_DEFAULT_POSITION
@@ -5303,6 +5306,7 @@ class AjaxConfigView(BaseView):
         self.indi_allsky_config['VARLIB_FOLDER']                        = str(request.json['VARLIB_FOLDER'])
         self.indi_allsky_config['IMAGE_LABEL_TEMPLATE']                 = str(request.json['IMAGE_LABEL_TEMPLATE'])
         self.indi_allsky_config['IMAGE_LABEL_GROUPS_DISABLED']          = str(request.json.get('IMAGE_LABEL_GROUPS_DISABLED', ''))
+        self.indi_allsky_config['IMAGE_LABEL_LOCATION_TEXT']            = bool(request.json.get('IMAGE_LABEL_LOCATION_TEXT', False))
         self.indi_allsky_config['IMAGE_EXTRA_TEXT']                     = str(request.json['IMAGE_EXTRA_TEXT'])
         self.indi_allsky_config['IMAGE_ROTATE']                         = str(request.json['IMAGE_ROTATE'])
         self.indi_allsky_config['IMAGE_ROTATE_ANGLE']                   = int(request.json['IMAGE_ROTATE_ANGLE'])
@@ -11158,6 +11162,8 @@ class JsonImageProcessingView(JsonView):
         p_config['IMAGE_LABEL_TEMPLATE']                 = str(request.json['IMAGE_LABEL_TEMPLATE'])
         if 'IMAGE_LABEL_GROUPS_DISABLED' in request.json:
             p_config['IMAGE_LABEL_GROUPS_DISABLED']      = str(request.json['IMAGE_LABEL_GROUPS_DISABLED'])
+        if 'IMAGE_LABEL_LOCATION_TEXT' in request.json:
+            p_config['IMAGE_LABEL_LOCATION_TEXT']        = bool(request.json['IMAGE_LABEL_LOCATION_TEXT'])
         p_config['IMAGE_EXTRA_TEXT']                     = str(request.json['IMAGE_EXTRA_TEXT'])
         p_config['IMAGE_LABEL_SYSTEM']                   = str(request.json['IMAGE_LABEL_SYSTEM'])
         p_config['TEXT_PROPERTIES']['FONT_FACE']         = str(request.json['TEXT_PROPERTIES__FONT_FACE'])

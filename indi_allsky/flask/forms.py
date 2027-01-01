@@ -1012,6 +1012,7 @@ def IMAGE_LABEL_TEMPLATE_validator(form, field):
         'tiangong_next_h'   : 0.0,
         'tiangong_next_alt' : 0.0,
         'location'     : 'here',
+        'install_location' : 'here',
         'kpindex'      : 0.0,
         'ovation_max'  : 0,
         'aurora_mag_bt' : 0.0,
@@ -4779,6 +4780,7 @@ class IndiAllskyConfigForm(FlaskForm):
     DETECT_DRAW                      = BooleanField('Mark Detections on Image')
     LOGO_OVERLAY                     = StringField('Logo Overlay', validators=[LOGO_OVERLAY_validator])
     IMAGE_LABEL_GROUPS_DISABLED      = StringField('Disabled Image Label Groups')
+    IMAGE_LABEL_LOCATION_TEXT        = BooleanField('Show Location as Text')
     LOGO_OVERLAY_X                   = IntegerField('Logo Overlay X', default=0)
     LOGO_OVERLAY_Y                   = IntegerField('Logo Overlay Y', default=0)
     COUNTRY_FLAG                     = SelectField('Country Flag (optional)', choices=COUNTRY_FLAG_CHOICES, default='')

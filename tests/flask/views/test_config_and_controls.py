@@ -989,6 +989,7 @@ def test_ajax_config_view_success_and_reload(flask_app, config_db):
     valid_payload['COUNTRY_FLAG_X'] = 123
     valid_payload['COUNTRY_FLAG_Y'] = 456
     valid_payload['IMAGE_LABEL_GROUPS_DISABLED'] = '1,3'
+    valid_payload['IMAGE_LABEL_LOCATION_TEXT'] = True
     valid_payload.update({
         'ORB_PROPERTIES__SUN_ENABLE': False,
         'ORB_PROPERTIES__MOON_ENABLE': True,
@@ -1024,6 +1025,7 @@ def test_ajax_config_view_success_and_reload(flask_app, config_db):
         assert 'value="123"' in page_html
         assert 'value="456"' in page_html
         assert 'value="1,3"' in page_html
+        assert re.search(r'<input\b(?=[^>]*id="IMAGE_LABEL_LOCATION_TEXT")(?=[^>]*\bchecked\b)[^>]*>', page_html)
 
         checkbox_values = {
             'SUN': False,

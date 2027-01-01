@@ -4,11 +4,37 @@ on:
   pull_request:
     branches:
       - main
+      - installlocalchart
   push:
     branches:
       - main
+      - installlocalchart
 
 jobs:
+  chart-dependency:
+    name: Optional Chart Dependency
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: 'requirements/requirements_charts.txt'
+
+      - name: Install Optional Chart Requirements
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements/requirements_charts.txt
+
+      - name: Verify Matplotlib Installation
+        run: |
+          MPLBACKEND=Agg python -c "import matplotlib; import matplotlib.pyplot as plt; print('Matplotlib', matplotlib.__version__)"
+
   pytest:
     name: Pytest (Python ${{ matrix.python-version }})
     runs-on: ubuntu-24.04
@@ -24,17 +50,17 @@ jobs:
       - name: Install System Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libindi-dev \
-            swig \
-            libnova-dev \
-            libcfitsio-dev \
-            libcurl4-openssl-dev \
-            libdbus-1-dev \
-            libglib2.0-dev \
-            libsystemd-dev \
-            pkg-config \
-            ffmpeg \
+          sudo apt-get install -y --no-install-recommends \\
+            libindi-dev \\
+            swig \\
+            libnova-dev \\
+            libcfitsio-dev \\
+            libcurl4-openssl-dev \\
+            libdbus-1-dev \\
+            libglib2.0-dev \\
+            libsystemd-dev \\
+            pkg-config \\
+            ffmpeg \\
             gifsicle
 
       - name: Set up Python ${{ matrix.python-version }}

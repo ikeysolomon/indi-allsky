@@ -28,7 +28,7 @@ class IndiAllskyCountryFlagOverlay(object):
     coordinate is missing, the configured corner remains the fallback placement.
     """
 
-    FLAG_HEIGHT = 28
+    FLAG_HEIGHT = 56
     STAR_COUNT_RESERVED_HEIGHT = 120
     FLAG_MARGIN = 12
     DOWNLOAD_TIMEOUT = 5

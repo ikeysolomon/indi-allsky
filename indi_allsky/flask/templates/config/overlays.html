@@ -18,6 +18,23 @@
   color: #fff;
   text-shadow: 0 0 3px #000, 0 0 3px #000;
 }
+/* One color per text group, shared by its preview box and visibility control. */
+[data-text-group-color="0"] { --indi-composition-handle-border: #fbbf24; }
+[data-text-group-color="1"] { --indi-composition-handle-border: #4ade80; }
+[data-text-group-color="2"] { --indi-composition-handle-border: #f472b6; }
+[data-text-group-color="3"] { --indi-composition-handle-border: #a78bfa; }
+[data-text-group-color="4"] { --indi-composition-handle-border: #2dd4bf; }
+[data-text-group-color="5"] { --indi-composition-handle-border: #fb923c; }
+[data-text-group-color="6"] { --indi-composition-handle-border: #bef264; }
+[data-text-group-color="7"] { --indi-composition-handle-border: #e2e8f0; }
+.indi-text-group-control {
+  border: 2px solid var(--color-base-300);
+  border-radius: 4px;
+  padding: .375rem .625rem;
+}
+.indi-text-group-control[data-text-group-color] {
+  border-color: var(--indi-composition-handle-border);
+}
 .composition-overlay-handle.is-colliding {
   border-color: var(--indi-composition-collision-border);
   background: var(--indi-composition-collision-background);

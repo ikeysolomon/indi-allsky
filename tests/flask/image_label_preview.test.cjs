@@ -900,12 +900,16 @@ test('rendered legacy text groups get independent handles and update only their 
     await flushPromises();
     page.image.dispatch('load');
 
-    const firstGroup = page.canvas.children.find(child => child.textContent === 'Text group 1');
-    const secondGroup = page.canvas.children.find(child => child.textContent === 'Text group 2');
-    const thirdGroup = page.canvas.children.find(child => child.textContent === 'Text group 3');
+    const firstGroup = page.canvas.children.find(child => child.textContent === 'Exposure label: Exposure');
+    const secondGroup = page.canvas.children.find(child => child.textContent === 'Right group label: Datetime');
+    const thirdGroup = page.canvas.children.find(child => child.textContent === 'Third group label: Third group');
     assert.ok(firstGroup, 'Expected first text group handle');
     assert.ok(secondGroup, 'Expected second text group handle');
     assert.ok(thirdGroup, 'Expected third text group handle');
+    assert.deepEqual(
+        [firstGroup, secondGroup, thirdGroup].map(handle => handle.getAttribute('data-text-group-color')),
+        ['0', '1', '2'],
+    );
 
     secondGroup.dispatch('pointerdown', {clientX: 60, clientY: 10});
     secondGroup.dispatch('pointermove', {clientX: 80, clientY: 20});
@@ -1269,6 +1273,7 @@ function createLabelGroupVisibilityControls(template, disabled = '') {
     const disabledField = new GroupElement('input');
     disabledField.value = disabled;
     const previewControls = new GroupElement('div');
+    const renderedImage = new GroupElement('img');
     const form = {
         querySelector(selector) {
             if (selector === '[name="IMAGE_LABEL_TEMPLATE"]') return templateField;
@@ -1278,23 +1283,23 @@ function createLabelGroupVisibilityControls(template, disabled = '') {
     };
     const document = {createElement: tagName => new GroupElement(tagName)};
     const window = {};
-    const groupHelpersStart = compositionSource.indexOf('    window.IndiAllSkyTextGroups = {');
+    const groupHelpersStart = compositionSource.indexOf('    const TEXT_GROUP_COLOR_COUNT');
     const groupHelpersEnd = compositionSource.indexOf('    function initCompositionPreview()', groupHelpersStart);
     assert.ok(groupHelpersStart >= 0 && groupHelpersEnd > groupHelpersStart, 'Expected shared text-group mapping');
     vm.runInNewContext(compositionSource.slice(groupHelpersStart, groupHelpersEnd), {window});
     vm.runInNewContext(controlsSource.slice(sourceStart, sourceEnd), {
-        document, form, previewControls, Event: FakeEvent, window,
+        document, form, previewControls, renderedImage, Event: FakeEvent, window,
     });
 
     const panel = previewControls.children[0];
     const controls = () => panel.children.filter(child => child.dataset.labelGroupControl);
     const checkboxes = () => controls().map(label => label.children[1]);
-    return {disabledField, controls, checkboxes};
+    return {disabledField, controls, checkboxes, renderedImage, templateField};
 }
 
 test('text-group visibility saves numeric renderer IDs for templates beginning with #xy', () => {
     const page = createLabelGroupVisibilityControls('# size:30\n# xy:15,15\nFirst\n# xy:-15,15\nSecond');
-    assert.deepEqual(page.controls().map(label => label.children[0].textContent), ['Text group 1', 'Text group 2']);
+    assert.deepEqual(page.controls().map(label => label.children[0].textContent), ['Upper left: First', 'Upper right: Second']);
 
     page.checkboxes()[0].checked = false;
     page.checkboxes()[0].dispatch('change');
@@ -1303,6 +1308,34 @@ test('text-group visibility saves numeric renderer IDs for templates beginning w
     page.checkboxes()[1].checked = false;
     page.checkboxes()[1].dispatch('change');
     assert.equal(page.disabledField.value, '0,1');
+});
+
+test('text groups get descriptive unique names and the color of their preview box', () => {
+    const page = createLabelGroupVisibilityControls([
+        'Site {location}',
+        '# xy:-15,15 (Upper Right)', '# color:150,0,0', '{timestamp:%Y.%m.%d}', 'Lat {latitude:+0.0f}', 'ISS {iss_up:s}', 'Hubble {hst_up:s}',
+        '# xy:-15,-210 (Planet altitudes) [Use -15,-420 for size 60]', 'Mercury {mercury_alt:0.0f}',
+        '# xy:15,-120', '{sensor_user_10:0.1f}',
+        '# xy:15,-60', '{sensor_user_10:0.1f}',
+    ].join('\n'));
+    const names = () => page.controls().map(label => label.children[0].textContent);
+    assert.deepEqual(names(), [
+        'Unpositioned text: Site',
+        'Upper right: Date & time, Lat, ISS +1 more',
+        'Planet altitudes: Mercury',
+        'Lower left: Sensor user 10',
+        'Lower left: Sensor user 10 (2)',
+    ]);
+    // Unpositioned text has no preview box, so positioned groups start the palette.
+    assert.deepEqual(page.controls().map(label => label.getAttribute('data-text-group-color')), [null, '0', '1', '2', '3']);
+    assert.equal(page.checkboxes()[2].getAttribute('aria-label'), 'Show Planet altitudes: Mercury');
+
+    // Dragging left changes the coordinates but not the "(Upper Right)" comment.
+    page.renderedImage.naturalWidth = 1000;
+    page.renderedImage.naturalHeight = 800;
+    page.templateField.value = page.templateField.value.replace('xy:-15,15', 'xy:-900,15');
+    page.templateField.dispatch('input');
+    assert.match(names()[1], /^Upper left: Date & time/);
 });
 
 test('text-group visibility adds a preamble only when it contains visible label text', () => {

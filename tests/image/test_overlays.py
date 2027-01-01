@@ -656,6 +656,20 @@ def test_country_flag_overlay_contain_preserves_aspect_ratio_without_upscaling(t
     assert overlay.last_bounds == (12, 12, 16, 8)
 
 
+def test_country_flag_overlay_renders_cached_flag_at_standard_size(tmp_path):
+    cache_folder = tmp_path / 'country_flags'
+    cache_folder.mkdir()
+    Image.new('RGBA', (160, 80), (255, 0, 0, 255)).save(cache_folder / 'au.png')
+    overlay = IndiAllskyCountryFlagOverlay({
+        'COUNTRY_FLAG': 'AU',
+        'COUNTRY_FLAG_POSITION': 'top-left',
+        'VARLIB_FOLDER': str(tmp_path),
+    })
+
+    overlay.apply(np.zeros((300, 400, 3), dtype=np.uint8))
+    assert overlay.last_bounds == (12, 12, 112, 56)
+
+
 def test_country_flag_overlay_uses_free_coordinates(tmp_path):
     overlay = IndiAllskyCountryFlagOverlay({
         'COUNTRY_FLAG': 'AU',

@@ -184,32 +184,35 @@
             groupPanel.appendChild(groupHeading);
             const groupHelp = document.createElement('span');
             groupHelp.className = 'tw:text-[0.7rem] tw:text-base-content/60';
-            groupHelp.textContent = 'Hide or show each independently positioned text block. Hidden groups keep their saved text and position.';
+            groupHelp.textContent = 'Each color matches the group\'s box in the preview. Hidden groups keep their saved text and position. To name a group, add (Name) to the end of its # xy line.';
             groupPanel.appendChild(groupHelp);
 
-            function getGroupIds() {
-                return window.IndiAllSkyTextGroups.getVisibilityIds(templateField.value);
-            }
-
+            let renderedGroupsKey = null;
             function renderGroupControls() {
+                const groups = window.IndiAllSkyTextGroups.getGroups(templateField.value, renderedImage);
+                // Rebuild only when a group changes so toggles keep keyboard focus.
+                const groupsKey = JSON.stringify(groups);
+                if (groupsKey === renderedGroupsKey) return;
+                renderedGroupsKey = groupsKey;
                 groupPanel.querySelectorAll('[data-label-group-control]').forEach(function(node) {
                     node.remove();
                 });
-                const groupIds = getGroupIds();
                 const disabled = new Set(disabledField.value.split(',').map(function(value) {
                     return value.trim();
                 }).filter(Boolean));
-                groupIds.forEach(function(groupId, index) {
+                groups.forEach(function(group) {
+                    const groupId = group.visibilityId;
                     const label = document.createElement('label');
                     label.dataset.labelGroupControl = 'true';
-                    label.className = 'tw:flex tw:items-center tw:justify-between tw:gap-3 tw:text-xs';
+                    label.className = 'indi-text-group-control tw:flex tw:items-center tw:justify-between tw:gap-3 tw:text-xs';
+                    if (group.colorIndex !== null) label.setAttribute('data-text-group-color', group.colorIndex);
                     const text = document.createElement('span');
-                    text.textContent = 'Text group ' + (index + 1);
+                    text.textContent = group.name;
                     const checkbox = document.createElement('input');
                     checkbox.type = 'checkbox';
                     checkbox.className = 'tw:toggle tw:toggle-primary tw:toggle-sm';
                     checkbox.checked = !disabled.has(String(groupId));
-                    checkbox.setAttribute('aria-label', 'Show text group ' + (index + 1));
+                    checkbox.setAttribute('aria-label', 'Show ' + group.name);
                     checkbox.addEventListener('change', function() {
                         if (checkbox.checked) disabled.delete(String(groupId));
                         else disabled.add(String(groupId));
@@ -229,6 +232,8 @@
             }
             renderGroupControls();
             templateField.addEventListener('input', renderGroupControls);
+            // Position names depend on the image size, known once the preview loads.
+            renderedImage.addEventListener('load', renderGroupControls);
             previewControls.insertAdjacentElement('afterbegin', groupPanel);
         }
 

@@ -142,8 +142,7 @@ def config_endpoint(monkeypatch, tmp_path):
 
         def context():
             view = namespace['ConfigView']()
-            view._indi_allsky_config_obj = Config()
-            view.indi_allsky_config = view._indi_allsky_config_obj.config
+            view.indi_allsky_config = Config().config
             view.indi_allsky_config_id = 1
             view.camera = SimpleNamespace(minGain=0, maxGain=100, minBinning=1,
                                           maxBinning=4, minExposure=0.001, maxExposure=120)
@@ -170,11 +169,10 @@ def config_endpoint(monkeypatch, tmp_path):
 
 
 def test_image_label_context_uses_shared_position_mapping(config_endpoint):
-    client, Config, _, context = config_endpoint
+    client, _, _, context = config_endpoint
     with client.application.test_request_context():
         values = context()
 
-    assert values['image_label_default_template'] == Config._base_config['IMAGE_LABEL_TEMPLATE']
     assert values['image_label_position_choices'] == IMAGE_LABEL_POSITION_CHOICES
     assert values['image_label_positions'] == IMAGE_LABEL_POSITIONS
     assert values['image_label_default_position'] == IMAGE_LABEL_DEFAULT_POSITION

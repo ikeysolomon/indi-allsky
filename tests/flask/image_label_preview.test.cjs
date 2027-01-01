@@ -134,7 +134,6 @@ function createLabelPage(template) {
     };
     const timers = [];
     const window = {
-        confirm: () => true,
         setTimeout(callback, delay) {
             const timer = {callback, delay};
             timers.push(timer);
@@ -143,7 +142,7 @@ function createLabelPage(template) {
     };
     vm.runInNewContext(previewSource, {document, Event: FakeEvent, window});
     return {
-        field, canvas, guide, renderedImage, get, timers, window,
+        field, canvas, guide, renderedImage, get, timers,
         hasElement: id => ids.has(id),
         runTimerWithDelay(delay) {
             const index = timers.findIndex(timer => timer.delay === delay);
@@ -210,27 +209,6 @@ test('a template containing only the position directive passes the syntax check'
 
     assert.match(get('IMAGE_LABEL_TEMPLATE-validation').textContent, /Template syntax check only/);
     assert.doesNotMatch(get('IMAGE_LABEL_TEMPLATE-validation').textContent, /unmatched|malformed|opening brace/);
-});
-
-test('the default template replaces the field and shows every group, only after confirmation', () => {
-    const page = createLabelPage('# xy:15,15\nMy own sensors');
-    const button = page.get('IMAGE_LABEL_TEMPLATE-load-default');
-    const hiddenGroups = page.get('IMAGE_LABEL_GROUPS_DISABLED');
-    button.dataset = {defaultTemplate: '# xy:-15,15\nDefault'};
-    hiddenGroups.value = '0';
-    let inputs = 0;
-    page.field.addEventListener('input', () => { inputs += 1; });
-
-    page.window.confirm = () => false;
-    button.dispatch('click');
-    assert.equal(page.field.value, '# xy:15,15\nMy own sensors');
-    assert.equal(hiddenGroups.value, '0');
-
-    page.window.confirm = () => true;
-    button.dispatch('click');
-    assert.equal(page.field.value, '# xy:-15,15\nDefault');
-    assert.equal(hiddenGroups.value, '');
-    assert.equal(inputs, 1, 'the preview must refresh');
 });
 
 test('valid format specifiers stay quiet while malformed placeholders are still reported', () => {

@@ -4876,7 +4876,6 @@ class ConfigView(FormView):
 
         form_data.update(sensor_form_data(self.indi_allsky_config))
         context['form_config'] = IndiAllskyConfigForm(data=form_data)
-        context['image_label_default_template'] = self._indi_allsky_config_obj.base_config['IMAGE_LABEL_TEMPLATE']
         context['image_label_position_choices'] = IMAGE_LABEL_POSITION_CHOICES
         context['image_label_positions'] = IMAGE_LABEL_POSITIONS
         context['image_label_default_position'] = IMAGE_LABEL_DEFAULT_POSITION

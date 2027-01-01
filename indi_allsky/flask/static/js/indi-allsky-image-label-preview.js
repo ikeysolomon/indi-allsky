@@ -243,23 +243,6 @@
             });
         }
 
-        const loadDefaultButton = document.getElementById('IMAGE_LABEL_TEMPLATE-load-default');
-        if (loadDefaultButton) {
-            loadDefaultButton.addEventListener('click', function() {
-                const defaultTemplate = loadDefaultButton.dataset.defaultTemplate;
-                if (templateField.value.replace(/\r\n/g, '\n') === defaultTemplate) return;
-                if (templateField.value.trim() && !window.confirm(
-                    'Replace your label template with the default one? Nothing is saved until you select Save Configuration.'
-                )) return;
-
-                templateField.value = defaultTemplate;
-                // Hidden groups are stored by number, so they would hide the wrong text.
-                const disabledGroups = document.getElementById('IMAGE_LABEL_GROUPS_DISABLED');
-                if (disabledGroups) disabledGroups.value = '';
-                templateField.dispatchEvent(new Event('input', { bubbles: true }));
-            });
-        }
-
         canvas.addEventListener('pointerdown', function(event) {
             if (event.target.closest && event.target.closest('.composition-overlay-handle')) return;
             if (!updatePositionAvailability() || !hasProductionPositionMeasurements()) return;

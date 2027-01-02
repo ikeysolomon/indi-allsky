@@ -1660,7 +1660,9 @@ def test_moon_composite_failures_survive_normal_frames_and_retry_after_ten_minut
     worker = runtime.worker
     client = runtime.client
     now = [100.0]
-    monkeypatch.setattr(runtime.capture.time, 'monotonic', lambda: now[0])
+    fake_clock = mock.Mock(wraps=time)
+    fake_clock.monotonic = lambda: now[0]
+    monkeypatch.setattr(runtime.capture, 'time', fake_clock)
     worker._initialize = mock.Mock()
     worker._pre_run_tasks = mock.Mock()
     client.waitForCcdExposureReady = mock.Mock()

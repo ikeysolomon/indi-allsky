@@ -1722,6 +1722,28 @@ $( document ).ready(function() {
     });
 
 
+    // Show MISOL calibration guidance only for slots using the ADS1115 vane.
+    function updateMisolAds1115Help(select) {
+        const letter = select.id.match(/^TEMP_SENSOR__([A-Z])_CLASSNAME$/)?.[1];
+        if (!letter) {
+            return;
+        }
+        const help = $('#TEMP_SENSOR__' + letter + '_MISOL_HELP');
+        help.prop('hidden', select.value !== 'blinka_wind_direction_sensor_misol_ads1115');
+    }
+
+    $('#sensor-slot-list').on(
+        'change',
+        '[id^="TEMP_SENSOR__"][id$="_CLASSNAME"]',
+        function() {
+            updateMisolAds1115Help(this);
+        }
+    );
+    $('#sensor-slot-list [id^="TEMP_SENSOR__"][id$="_CLASSNAME"]').each(function() {
+        updateMisolAds1115Help(this);
+    });
+
+
     // Open the camera settings accordion section that matches the selected
     // CAMERA_INTERFACE value, both on page load and when the selection changes.
     // Also shows/hides the MQTT sub-section inside libcamera Settings, which is

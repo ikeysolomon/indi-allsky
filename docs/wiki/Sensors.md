@@ -894,7 +894,9 @@ Returns 7 values
 ### MISOL MS-WH-SP-WD Wind Vane (ADS1115)
 
 This sensor uses the [misol-wind-vane-ads1115](https://github.com/ikeysolomon/misol-wind-vane-ads1115)
-package, installed with the GPIO requirements.
+package. Its dependencies are listed in `requirements_misol.txt` and are
+installed only if you accept the separate **MISOL Wind Vane** setup prompt,
+which defaults to **No**.
 
 **Compatibility:** this sensor requires Python 3.11 or later. Indi-AllSky itself
 supports Python 3.9 and later, but on 3.9 and 3.10 the package is skipped at

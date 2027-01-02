@@ -1045,7 +1045,7 @@ def saved_chart_worker():
                              logger=namespace['logger'])
     def capture_metadata(ref):
         worker.image_processor.chart_label_bounds = worker.label_bounds
-        values = {'self': worker, 'i_ref': ref, 'label_bounds': worker.label_bounds}
+        values = {'self': worker, 'i_ref': ref, 'label_bounds': worker.label_bounds, 'math': math}
         exec(metadata_code, values)
         return values['image_add_data']
     worker.get_image_metadata = capture_metadata

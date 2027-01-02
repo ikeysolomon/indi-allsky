@@ -31,6 +31,8 @@ from .moon_constants import (
 
 logger = logging.getLogger('indi_allsky')
 
+MOON_SHORT_FRAME_TIMEOUT_SECONDS = 60.0
+
 
 
 
@@ -48,6 +50,7 @@ class MoonCapture:
     failure: Optional[str] = None
     long_frame: Optional[dict] = None
     short_exposure: float = MOON_DEFAULT_SHORT_EXPOSURE_SECONDS
+    short_started_at: Optional[float] = None
     config_signature: Optional[Tuple[bool, float, object, object]] = None
 
 

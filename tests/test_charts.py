@@ -2,6 +2,7 @@ import pytest
 import ast
 import json
 import logging
+import math
 from contextlib import contextmanager
 from datetime import datetime
 from datetime import timedelta
@@ -1010,7 +1011,7 @@ def saved_chart_worker():
                  'chart_configuration': chart_configuration, 'chart_definitions': chart_definitions,
                  'BUILTIN_CHARTS': BUILTIN_CHARTS,
                  'render_saved_charts': renderer,
-                 'cv2': cv2, 'errno': errno, 'fcntl': fcntl, 'tempfile': tempfile, 'shutil': shutil,
+                 'cv2': cv2, 'errno': errno, 'fcntl': fcntl, 'math': math, 'tempfile': tempfile, 'shutil': shutil,
                  'os': __import__('os'), 'Path': Path, 'Image': Image}
     tree = ast.parse((ROOT / 'indi_allsky/image.py').read_text(encoding='utf-8'))
     owner = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == 'ImageWorker')
@@ -1044,7 +1045,7 @@ def saved_chart_worker():
                              logger=namespace['logger'])
     def capture_metadata(ref):
         worker.image_processor.chart_label_bounds = worker.label_bounds
-        values = {'self': worker, 'i_ref': ref, 'label_bounds': worker.label_bounds}
+        values = {'self': worker, 'i_ref': ref, 'label_bounds': worker.label_bounds, 'math': math}
         exec(metadata_code, values)
         return values['image_add_data']
     worker.get_image_metadata = capture_metadata

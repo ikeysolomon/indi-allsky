@@ -22,6 +22,9 @@ from passlib.hash import argon2
 from .. import constants
 from .. import asi676mc
 from .. import asi676mc_calibration
+from ..misol_ads1115_constants import (
+    MISOL_ADS1115_DEFAULT_VANE_CHANNEL, MISOL_ADS1115_DEFAULT_SUPPLY_CHANNEL,
+)
 
 from flask_wtf import FlaskForm
 from wtforms import IntegerField
@@ -4325,6 +4328,7 @@ class IndiAllskyConfigForm(FlaskForm):
             ('blinka_rain_sensor_wh_sp_rg', 'MISOL WH-SP-RG (DO) Tipping Bucket - pulse output (2 slots)'),
         ),
         'Wind Sensors' : (
+            ('blinka_wind_direction_sensor_misol_ads1115', 'MISOL MS-WH-SP-WD - ADS1115 (1 slot)'),
             ('blinka_wind_speed_sensor_wh_sp_ws01', 'WH-SP-WS01 Cup Anemometer - pulse output (1 slot)'),
         ),
         'Remote' : (
@@ -6238,7 +6242,35 @@ class IndiAllskyConfigForm(FlaskForm):
             sensor_pin_1 = getattr(self, 'TEMP_SENSOR__' + letter + '_PIN_1')
             sensor_pin_2 = getattr(self, 'TEMP_SENSOR__' + letter + '_PIN_2')
             if sensor_classname.data and not sensor_classname.errors:
-                if sensor_classname.data.startswith('blinka_'):
+                if sensor_classname.data == 'blinka_wind_direction_sensor_misol_ads1115':
+                    # These are ADS1115 channels, not board pins.
+                    from ..devices.sensors.windDirectionSensorMisolAds1115 import parse_ads1115_channel
+
+                    channels = []
+                    for pin_field, default in (
+                        (sensor_pin_1, MISOL_ADS1115_DEFAULT_VANE_CHANNEL),
+                        (sensor_pin_2, MISOL_ADS1115_DEFAULT_SUPPLY_CHANNEL),
+                    ):
+                        try:
+                            channels.append(parse_ads1115_channel(pin_field.data, default))
+                        except ValueError:
+                            pin_field.errors.append('PIN must be blank, A0-A3 or P0-P3')
+                            result = False
+
+                    if len(channels) == 2 and channels[0] == channels[1]:
+                        sensor_pin_2.errors.append(
+                            'Vane and supply-sense inputs must use different ADS1115 channels '
+                            '(a blank vane input is A{0})'.format(MISOL_ADS1115_DEFAULT_VANE_CHANNEL)
+                        )
+                        result = False
+
+                    try:
+                        import misol_vane.integration  # noqa: F401
+                    except ImportError:
+                        sensor_classname.errors.append('misol-wind-vane python module not installed (requires Python 3.11+)')
+                        result = False
+
+                elif sensor_classname.data.startswith('blinka_'):
                     is_pin_required = (
                         sensor_classname.data.endswith('_spi')
                         or sensor_classname.data.startswith('blinka_temp_sensor_dht')

@@ -23,6 +23,7 @@ from sqlalchemy import func
 from sqlalchemy import or_
 
 from . import constants
+from .wind_direction import CARDINAL_DIRECTIONS, format_wind_direction
 from . import asi676mc
 
 from . import stretch as stretch_classes
@@ -153,7 +154,7 @@ class ImageProcessor(object):
     }
 
 
-    cardinal_directions = ('N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW', 'N')
+    cardinal_directions = CARDINAL_DIRECTIONS
 
 
     def __init__(
@@ -3346,11 +3347,11 @@ class ImageProcessor(object):
 
 
         # wind direction
-        try:
-            label_data['wind_dir'] = self.cardinal_directions[round(self.sensors_user_av[constants.SENSOR_USER_WIND_DIR] / (360 / (len(self.cardinal_directions) - 1)))]
-        except IndexError:
+        label_data['wind_dir'] = format_wind_direction(
+            self.sensors_user_av[constants.SENSOR_USER_WIND_DIR]
+        )
+        if label_data['wind_dir'] == 'Error':
             logger.error('Unable to calculate wind direction')
-            label_data['wind_dir'] = 'Error'
 
 
         label_data['custom_1'] = str(custom_hook_data.get('custom_1', ''))

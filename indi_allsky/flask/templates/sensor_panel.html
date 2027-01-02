@@ -144,7 +144,7 @@ $(document).ready(function() {
                             <td class="tw:text-xs tw:font-semibold tw:text-base-content/90 tw:py-2.5">{{ r.label }}</td>
                             <td class="tw:text-end tw:pr-4 tw:text-xs tw:font-mono tw:font-bold tw:text-warning tw:py-2.5">
                                 <span id="val_sensor_user_{{ r.index }}">
-                                   {% if r.value is number %}{{ '%0.6f'|format(r.value) }}{% else %}{{ r.value }}{% endif %}
+                                   {% if r.value is number %}{{ '%0.6f'|format(r.value) }}{% elif r.value is none %}-{% else %}{{ r.value }}{% endif %}
                                 </span>
                             </td>
                         </tr>
@@ -175,7 +175,7 @@ $(document).ready(function() {
                             <td class="tw:text-xs tw:font-semibold tw:text-base-content/90 tw:py-2.5">{{ r.label }}</td>
                             <td class="tw:text-end tw:pr-4 tw:text-xs tw:font-mono tw:font-bold tw:text-warning tw:py-2.5">
                                 <span id="val_sensor_temp_{{ r.index }}">
-                                   {% if r.value is number %}{{ '%0.6f'|format(r.value) }}{% else %}{{ r.value }}{% endif %}
+                                   {% if r.value is number %}{{ '%0.6f'|format(r.value) }}{% elif r.value is none %}-{% else %}{{ r.value }}{% endif %}
                                 </span> 
                             </td>
                         </tr>

@@ -1494,8 +1494,8 @@ class CaptureWorker(Process):
                 logger.warning('Reusing last stable exposure: %0.6f, gain %0.3f, bin %d', ccd_exposure_default, ccd_gain_default, ccd_binning_default)
 
                 # restore last sqm value
-                last_camera_sqm_mag = last_image.data.get('sensor_user_8', 0.0)
-                last_camera_sqm_adu = last_image.data.get('sensor_user_9', 0.0)
+                last_camera_sqm_mag = last_image.data.get('sensor_user_8') or 0.0
+                last_camera_sqm_adu = last_image.data.get('sensor_user_9') or 0.0
 
 
                 if (

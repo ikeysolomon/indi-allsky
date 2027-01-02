@@ -11,6 +11,7 @@ import random
 from pathlib import Path
 from collections import OrderedDict
 from .sensor_slots import SENSOR_DEFAULTS
+from .moon_constants import MOON_DEFAULT_SEARCH_MARGIN, MOON_DEFAULT_SHORT_EXPOSURE_SECONDS
 from prettytable import PrettyTable
 import logging
 
@@ -96,6 +97,11 @@ class IndiAllSkyConfigBase(object):
             "MAGNITUDE_OFFSET"  : 25.0,
         },
         "FOCUS_MODE"           : False,
+        "MOON_COMPOSITE" : {
+            "ENABLE"    : False,
+            "EXPOSURE"  : MOON_DEFAULT_SHORT_EXPOSURE_SECONDS,
+            "SEARCH_MARGIN" : MOON_DEFAULT_SEARCH_MARGIN,
+        },
         "FOCUS_DELAY"          : 4.0,
         "CFA_PATTERN"      : "",  # None, GRBG, RGGB, BGGR, GBRG
         "USE_NIGHT_COLOR"  : True,
@@ -681,6 +687,7 @@ class IndiAllSkyConfigBase(object):
             "BUBBLE_COUNT"           : 1000,
         },
         "VIRTUALSKY" : {
+            "ALIGNMENT"              : {},
             "CALIBRATION_ENABLED"    : False,
             "CALIBRATION"            : None,
             "POINTING_AZIMUTH"       : 0.0,
@@ -1206,6 +1213,13 @@ class IndiAllSkyConfig(IndiAllSkyConfigBase):
 
 
     def _validateConfig(self):
+        moon_settings = self.config.get('MOON_COMPOSITE', {})
+        if isinstance(moon_settings, dict) and ('ROI' in moon_settings or 'THRESHOLD' in moon_settings):
+            self.config['MOON_COMPOSITE'] = {
+                key: value for key, value in moon_settings.items() if key not in ('ROI', 'THRESHOLD')
+            }
+            app.logger.info('Removed obsolete manual Moon ROI/threshold; detection is automatic')
+
         skip_keys = [
             'INDI_CONFIG_DEFAULTS',
             'INDI_CONFIG_DAY',
@@ -1844,4 +1858,3 @@ class IndiAllSkyConfigUtil(IndiAllSkyConfig):
         db.session.commit()
 
         return system_user
-

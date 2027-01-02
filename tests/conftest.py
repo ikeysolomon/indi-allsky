@@ -220,5 +220,3 @@ def base_config(tmp_path):
         if not cfg['TEXT_PROPERTIES']['PIL_FONT_FILE']:
             cfg['TEXT_PROPERTIES']['PIL_FONT_FILE'] = 'fonts-freefont-ttf/FreeMonoBold.ttf'
     return cfg
-
-

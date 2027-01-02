@@ -487,6 +487,26 @@ def test_failed_queue_transfer_keeps_long_owned_until_cleanup(runtime, caplog):
     assert not long_filename.exists()
 
 
+def test_missing_short_frame_hits_its_own_deadline(runtime):
+    client = runtime.client
+    runtime.worker.shoot(0.1, 75, 1, sync=False)
+    client.newBLOB(blob(0.1))
+    assert client.continueMoonComposite()
+    capture = client._moon_capture
+    assert capture.phase == 'short'
+    assert capture.status == 'waiting'
+    assert capture.short_started_at is not None
+
+    from indi_allsky.moon import MOON_SHORT_FRAME_TIMEOUT_SECONDS
+    capture.short_started_at = time.monotonic() - MOON_SHORT_FRAME_TIMEOUT_SECONDS - 1
+    client.getCcdExposureStatus()
+
+    assert capture.status == 'failed'
+    assert 'short Moon frame was not received' in capture.failure
+    assert client.moonCompositeFailure() == capture.failure
+
+
+
 @pytest.mark.parametrize('reported', ['not-a-number', 'NaN', -1, 0.001])
 def test_invalid_long_exptime_waits_for_correct_frame(runtime, reported, caplog):
     runtime.worker.shoot(0.1, 75, 1, sync=False)

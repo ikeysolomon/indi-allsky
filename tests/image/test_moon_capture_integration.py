@@ -551,6 +551,9 @@ class Clock:
     def time(self):
         return self.now
 
+    def monotonic(self):
+        return self.now
+
     def later(self, delay, callback):
         self.sequence += 1
         heapq.heappush(self.events, (self.now + delay, self.sequence, callback))

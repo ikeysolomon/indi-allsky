@@ -2275,7 +2275,6 @@ if [ "${MISOL_PYTHON_MODULES}" == "true" ]; then
 fi
 
 if [ "${SAVED_IMAGE_CHARTS}" == "true" ]; then
-
     PIP_REQ_ARGS+=("-r" "${ALLSKY_DIRECTORY}/${VIRTUALENV_REQ_CHARTS}")
 fi
 

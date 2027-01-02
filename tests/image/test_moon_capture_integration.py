@@ -396,7 +396,9 @@ def test_replayed_same_exposure_frame_is_indistinguishable_without_date_obs(
 ):
     client = runtime.client
     clock = SimpleNamespace(now=time.time())
-    monkeypatch.setattr(runtime.camera, 'time', SimpleNamespace(time=lambda: clock.now))
+    monkeypatch.setattr(runtime.camera, 'time', SimpleNamespace(
+        time=lambda: clock.now, monotonic=lambda: clock.now,
+    ))
     old_headers = {'DATE-OBS': datetime.fromtimestamp(clock.now, tz=timezone.utc).isoformat()} if has_timestamp else None
     old_blob = blob(0.1, value=100, headers=old_headers)
     runtime.worker.shoot(0.1, 75, 1, sync=False)

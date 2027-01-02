@@ -10,7 +10,7 @@ import numpy
 
 from .moon_constants import (
     MOON_BACKGROUND_THRESHOLD_FRACTION, MOON_SATURATED_PLATEAU_FRACTION,
-    MOON_MINIMUM_COMPONENT_AREA, MOON_MIN_BRIGHT_COMPONENT_AREA, MOON_MINIMUM_SEED_OVERLAP,
+    MOON_MINIMUM_COMPONENT_AREA, MOON_MIN_BRIGHT_COMPONENT_AREA,
     MOON_MINIMUM_ROI_MARGIN_PX, MOON_ROI_MARGIN_RATIO,
     MOON_MEDIAN_BLUR_KERNEL_SIZE, MOON_MIN_THRESHOLD_CONTRAST,
     MOON_MORPHOLOGY_CLOSE_KERNEL_SIZE, MOON_MIN_ALIGNMENT_TOLERANCE_PX,
@@ -21,8 +21,8 @@ from .moon_constants import (
     MOON_MAX_BRIGHT_REGION_SEEDS, MOON_MIN_BACKGROUND_RESIDUAL,
     MOON_BACKGROUND_SAMPLE_FRACTION, MOON_MIN_BACKGROUND_RMS_TOLERANCE,
     MOON_BACKGROUND_RMS_TOLERANCE_FRACTION, MOON_MIN_ROI_MARGIN_PX,
-    MOON_BOUNDED_ROI_MARGIN_RATIO, MOON_BOUNDED_ROI_MARGIN_MIN_PX,
-    MOON_SEED_AREA_EXPANSION_RATIO, MOON_BACKGROUND_RING_OUTER_KERNEL_SIZE,
+    MOON_BOUNDED_ROI_MARGIN_RATIO,
+    MOON_BACKGROUND_RING_OUTER_KERNEL_SIZE,
     MOON_BACKGROUND_RING_INNER_KERNEL_SIZE, MOON_MINIMUM_REGION_OVERLAP_RATIO,
     MOON_DEFAULT_SEARCH_MARGIN, MOON_DEFAULT_SHORT_EXPOSURE_SECONDS,
     MOON_MIN_SEARCH_MARGIN_FRACTION, MOON_MAX_SEARCH_MARGIN_FRACTION,
@@ -367,57 +367,6 @@ def find_footprint(sensor, expected=None, expected_radius=None):
     mask = (labels[top:bottom, left:right] == label).astype(numpy.uint8)
     logger.info('Long Moon footprint localized first: ROI=%s threshold=%.1f; short Moon is not resized', roi, level)
     return roi, mask
-
-
-def replacement_region(long_sensor, short_sensor, roi, bounded=False):
-    """Expand a short-frame crop to the connected bright long-frame footprint."""
-    long_gray = long_sensor.max(axis=0) if long_sensor.ndim == 3 else long_sensor
-    short_gray = short_sensor.max(axis=0) if short_sensor.ndim == 3 else short_sensor
-    if long_gray.shape != short_gray.shape or long_gray.dtype != numpy.uint8 or short_gray.dtype != numpy.uint8:
-        raise ValueError('Moon footprint requires matching linear 8-bit sensor regions')
-    x1, y1, x2, y2 = roi
-    if not bounded:
-        margin = max(MOON_BOUNDED_ROI_MARGIN_MIN_PX, 2 * max(x2 - x1, y2 - y1))
-        left, top = max(0, x1 - margin), max(0, y1 - margin)
-        right, bottom = min(long_gray.shape[1], x2 + margin), min(long_gray.shape[0], y2 + margin)
-        region, mask = replacement_region(
-            long_gray[top:bottom, left:right], short_gray[top:bottom, left:right],
-            (x1 - left, y1 - top, x2 - left, y2 - top), bounded=True,
-        )
-        return (region[0] + left, region[1] + top, region[2] + left, region[3] + top), mask
-    short_roi = short_gray[y1:y2, x1:x2]
-    background = float(numpy.median(short_roi))
-    threshold = background + max(MOON_MIN_THRESHOLD_CONTRAST, (int(short_roi.max()) - background) * MOON_BACKGROUND_THRESHOLD_FRACTION)
-    seeds = short_roi > threshold
-    if not seeds.any():
-        return roi, None
-    long_background = float(numpy.median(long_gray))
-    peak = float(numpy.percentile(long_gray[y1:y2, x1:x2][seeds], 90))
-    if peak >= 250 and long_background >= peak - 3:
-        raise MoonFootprintEdge('bright lunar footprint reaches the bounded search edge')
-    # A relative plateau threshold also works after a dark frame lowers clipping levels.
-    level = long_background + max(MOON_MIN_THRESHOLD_CONTRAST, (peak - long_background) * MOON_SATURATED_PLATEAU_FRACTION)
-    saturated = cv2.morphologyEx(
-        (long_gray > level).astype(numpy.uint8), cv2.MORPH_CLOSE, numpy.ones((MOON_MORPHOLOGY_CLOSE_KERNEL_SIZE, MOON_MORPHOLOGY_CLOSE_KERNEL_SIZE), numpy.uint8),
-    )
-    _, labels, stats, _ = cv2.connectedComponentsWithStats(saturated)
-    overlaps = numpy.bincount(labels[y1:y2, x1:x2][seeds], minlength=len(stats))
-    overlaps[0] = 0
-    label = int(overlaps.argmax())
-    if overlaps[label] < max(MOON_MINIMUM_SEED_OVERLAP, int(numpy.count_nonzero(seeds) * MOON_BACKGROUND_THRESHOLD_FRACTION)):
-        return roi, None
-    x, y, width, height, area = (int(value) for value in stats[label])
-    if area <= numpy.count_nonzero(seeds) * MOON_SEED_AREA_EXPANSION_RATIO:
-        return roi, None
-    margin = max(MOON_MINIMUM_ROI_MARGIN_PX, math.ceil(max(width, height) * MOON_ROI_MARGIN_RATIO))
-    left, top = min(x1, (x - margin) // 2 * 2), min(y1, (y - margin) // 2 * 2)
-    right = max(x2, math.ceil((x + width + margin) / 2) * 2)
-    bottom = max(y2, math.ceil((y + height + margin) / 2) * 2)
-    if left < 0 or top < 0 or right > long_gray.shape[1] or bottom > long_gray.shape[0]:
-        raise MoonFootprintEdge('bright lunar footprint reaches the bounded search edge')
-    mask = (labels[top:bottom, left:right] == label).astype(numpy.uint8)
-    logger.info('Moon replacement mask follows long footprint: %dx%d; short Moon is not resized', width, height)
-    return (left, top, right, bottom), mask
 
 
 def _sky_background(target, ring):

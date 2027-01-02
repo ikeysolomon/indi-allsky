@@ -91,10 +91,11 @@ def test_larger_long_footprint_does_not_resize_short_moon(color, phase, long_pea
     short[illuminated & (xx % 9 < 4)] = 90
     long = numpy.full_like(short, 25)
     cv2.circle(long, (center, center), int(radius * 2.5), long_peak, -1)
-    cv2.circle(long, (20, 20), 4, 255, -1)
     roi = moon.find_moon(short, expected=(center, center), expected_radius=radius)
     assert roi is not None
-    larger, mask = moon.replacement_region(long, short, roi, bounded=True)
+    larger, mask = moon.find_footprint(long, (center, center), radius)
+    # a separate bright source that blending must leave alone
+    cv2.circle(long, (20, 20), 4, 255, -1)
     assert mask is not None
     assert larger[2] - larger[0] > roi[2] - roi[0]
     if color:
@@ -125,9 +126,8 @@ def test_larger_long_footprint_does_not_resize_short_moon(color, phase, long_pea
 
 def test_unbounded_bloom_fails_instead_of_replacing_the_sky():
     short = lunar_patch()
-    roi = moon.find_moon(short)
     with pytest.raises(moon.MoonFootprintEdge, match='bounded search edge'):
-        moon.replacement_region(numpy.full_like(short, 255), short, roi, bounded=True)
+        moon.find_footprint(numpy.full_like(short, 255))
 
 
 @pytest.mark.parametrize('display_value', [0, 255])
@@ -140,7 +140,7 @@ def test_bloom_background_match_recovers_crushed_detail_without_a_flat_plateau(d
     short = numpy.full_like(long, 3)
     cv2.circle(short, (64, 64), 10, 180, -1)
     cv2.circle(short, (60, 64), 3, 90, -1)
-    roi, mask = moon.replacement_region(long, short, moon.find_moon(short), bounded=True)
+    roi, mask = moon.find_footprint(long)
     x1, y1, x2, y2 = roi
     if color:
         short = cv2.cvtColor(short, cv2.COLOR_GRAY2BGR)
@@ -211,7 +211,7 @@ def test_expanded_mask_does_not_hide_short_exposure_clipping():
     short = lunar_patch()
     long = numpy.full_like(short, 25)
     cv2.circle(long, (40, 40), 22, 255, -1)
-    roi, mask = moon.replacement_region(long, short, moon.find_moon(short), bounded=True)
+    roi, mask = moon.find_footprint(long)
     cv2.circle(short, (40, 40), 12, 255, -1)
     before = long.copy()
     x1, y1, x2, y2 = roi
@@ -236,7 +236,7 @@ def test_bloom_feather_never_reintroduces_the_saturated_footprint(monkeypatch):
     cv2.circle(short, (center, center), 12, 180, -1)
     image = numpy.full_like(short, 25)
     cv2.circle(image, (center, center), radius, 255, -1)
-    roi, mask = moon.replacement_region(image, short, moon.find_moon(short), bounded=True)
+    roi, mask = moon.find_footprint(image)
     x1, y1, x2, y2 = roi
     alphas = []
     blur = cv2.GaussianBlur

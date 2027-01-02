@@ -35,6 +35,11 @@
                                     <span class="tw:text-[0.625rem] tw:font-bold tw:uppercase tw:text-base-content/80">{{ form_config['TEMP_SENSOR__' + letter + '_CLASSNAME'].label.text }}</span>
                                     {{ form_config['TEMP_SENSOR__' + letter + '_CLASSNAME'](class='tw:select tw:select-bordered tw:select-sm tw:h-11 tw:bg-base-200 tw:text-base-content tw:w-full') }}
                                     <span class="tw:text-[0.625rem] tw:text-base-content/40">Select the driver used for Sensor {{ letter }}.</span>
+                                    <p id="TEMP_SENSOR__{{ letter }}_MISOL_HELP" class="tw:text-xs tw:text-base-content/70 tw:mt-1" hidden>
+                                        The vane uses a nominal calibration by default. For more accurate wind direction, a calibration tool is available in the
+                                        <a href="https://github.com/ikeysolomon/misol-wind-vane-ads1115" class="tw:link tw:link-info" target="_blank" rel="noopener noreferrer">MISOL ADS1115 repository</a>.
+                                        Run <code>misol-vane setup</code> on the device; the driver automatically detects the updated calibration file.
+                                    </p>
                                     <div id="TEMP_SENSOR__{{ letter }}_CLASSNAME-error" class="tw:text-error tw:text-xs tw:mt-1" style="display: none;"></div>
                                 </div>
                                 <div class="tw:flex tw:flex-col tw:gap-1">

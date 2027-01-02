@@ -2527,6 +2527,7 @@ class CaptureWorker(Process):
             moon.get('ENABLE') and not self.moon_composite_suspended
             and not self.moon_composite_retry_blocked and self.night and self.moonmode
             and not self.focus_mode and not sqm_exposure and not sync
+            and not (self.config.get('IMAGE_STACK_MOONMODE') and self.config.get('IMAGE_STACK_COUNT', 1) > 1)
             and exposure > moon.get('EXPOSURE', 0.001)
         )
         if bracket:

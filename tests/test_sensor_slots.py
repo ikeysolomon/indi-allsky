@@ -718,7 +718,7 @@ def render_sensor_editor(sensor_form, settings=None, extra=''):
 def test_editor_renders_only_configured_cards_and_preserves_keys(sensor_form):
     html = render_sensor_editor(sensor_form, {'C_CLASSNAME': 'kernel_temp_sensor_ds18x20_w1'})
     assert html.count('data-sensor-slot=') == 26
-    assert html.count('hidden>') == 25
+    assert len(re.findall(r'<div[^>]*data-sensor-slot=[^>]*\\shidden(?:\\s|>)', html)) == 25
     assert 'TEMP_SENSOR__Z_CLASSNAME' in html
     assert 'value="Sensor Z"' in html
 

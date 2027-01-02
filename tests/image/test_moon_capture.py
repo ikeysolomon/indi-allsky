@@ -68,7 +68,7 @@ def test_capture_requests_long_frame_before_short_at_same_gain_and_binning():
     assert scope['camera_ready'] is False
 
 
-@pytest.mark.parametrize('gate', ['day', 'moon_below', 'focus', 'sqm', 'sync', 'disabled', 'suspended'])
+@pytest.mark.parametrize('gate', ['day', 'moon_below', 'focus', 'sqm', 'sync', 'disabled', 'suspended', 'stacking'])
 def test_capture_gates_preserve_normal_exposure(gate):
     worker = capture_worker()
     if gate == 'day':
@@ -81,6 +81,8 @@ def test_capture_gates_preserve_normal_exposure(gate):
         worker.config['MOON_COMPOSITE']['ENABLE'] = False
     elif gate == 'suspended':
         worker.moon_composite_suspended = True
+    elif gate == 'stacking':
+        worker.config.update(IMAGE_STACK_MOONMODE=True, IMAGE_STACK_COUNT=3)
     worker.shoot(15.0, 75, 1, sync=gate == 'sync', sqm_exposure=gate == 'sqm')
     worker.indiclient.beginMoonComposite.assert_not_called()
     assert worker.indiclient.setCcdExposure.call_args.args[0] == 15.0

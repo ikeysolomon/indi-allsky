@@ -72,5 +72,21 @@ jobs:
       - name: Run Test Suite
         env:
           SKIP_CHART_EDITOR_TESTS: ${{ matrix.python-version != '3.11' && '1' || '0' }}
+          PYTEST_HANG_DIR: pytest-hang-status
+          PYTEST_HANG_INTERVAL: '30'
+          PYTEST_HANG_SUSPECT_AFTER: '120'
         run: |
+          mkdir -p "$PYTEST_HANG_DIR"
+          python misc/pytest_hang_watch.py &
+          watcher_pid=$!
+          trap 'kill "$watcher_pid" 2>/dev/null || true; wait "$watcher_pid" 2>/dev/null || true' EXIT
           npm test
+
+      - name: Upload pytest hang status
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-hang-status-${{ matrix.python-version }}
+          path: pytest-hang-status/
+          if-no-files-found: ignore
+          retention-days: 7

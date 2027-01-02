@@ -225,6 +225,7 @@ def base_config(tmp_path):
 
 
 # Record the exact test running in each xdist worker so CI can identify hangs.
+@pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_protocol(item, nextitem):
     status_dir = os.environ.get("PYTEST_HANG_DIR")
     if not status_dir:

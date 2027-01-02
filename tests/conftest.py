@@ -222,3 +222,31 @@ def base_config(tmp_path):
     return cfg
 
 
+
+
+# Record the exact test running in each xdist worker so CI can identify hangs.
+def pytest_runtest_protocol(item, nextitem):
+    status_dir = os.environ.get("PYTEST_HANG_DIR")
+    if not status_dir:
+        return
+
+    worker = getattr(item.config, "workerinput", {}).get("workerid", "master")
+    status_path = Path(status_dir) / f"worker-{worker}.json"
+    status_path.parent.mkdir(parents=True, exist_ok=True)
+    state = {
+        "worker": worker,
+        "pid": os.getpid(),
+        "nodeid": item.nodeid,
+        "started_at": __import__("time").time(),
+        "active": True,
+    }
+    temporary_path = status_path.with_suffix(".tmp")
+    temporary_path.write_text(json.dumps(state), encoding="utf-8")
+    temporary_path.replace(status_path)
+
+    yield
+
+    state["active"] = False
+    state["finished_at"] = __import__("time").time()
+    temporary_path.write_text(json.dumps(state), encoding="utf-8")
+    temporary_path.replace(status_path)

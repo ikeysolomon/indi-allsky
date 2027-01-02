@@ -1397,6 +1397,12 @@ class IndiClient(PyIndi.BaseClient):
                 else:
                     self._moon_capture = None
             if self._moon_capture is not None:
+                if (
+                    self._moon_capture.long_request is not None
+                    and self._moon_capture.phase == 'short'
+                    and self._moon_capture.status == 'prepared'
+                ):
+                    self._moon_capture.short_started_at = time.monotonic()
                 self._moon_capture.status = 'waiting'
             self._expUtils.EXPOSURE_CURRENT = exposure
 
@@ -1411,6 +1417,18 @@ class IndiClient(PyIndi.BaseClient):
         # A driver may announce OK before delivering its BLOB.
         with self._moon_composite_lock:
             capture = self._moon_capture
+            if (
+                capture is not None and capture.long_request is not None
+                and capture.phase == 'short' and capture.status == 'waiting'
+                and capture.short_started_at is not None
+            ):
+                from ..moon import MOON_SHORT_FRAME_TIMEOUT_SECONDS
+                if time.monotonic() - capture.short_started_at >= MOON_SHORT_FRAME_TIMEOUT_SECONDS:
+                    capture.failure = 'short Moon frame was not received within {0:g}s'.format(
+                        MOON_SHORT_FRAME_TIMEOUT_SECONDS,
+                    )
+                    capture.status = 'failed'
+                    logger.warning('Moon bracket %d failed: %s', capture.id, capture.failure)
             if camera_ready and capture is not None and capture.status == 'waiting':
                 return False, 'Waiting for image BLOB'
 

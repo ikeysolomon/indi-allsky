@@ -2838,9 +2838,12 @@ class JsonImageLoopView(JsonView):
 
 
             jsqm_list.append(jsqm)
-            camera_sqm_mag_list.append(i.data.get('sensor_user_8', 0.0))
-            camera_sqm_adu_list.append(i.data.get('sensor_user_9', 0.0))
-            device_sqm_mag_list.append(i.data.get('sensor_user_7', 0.0))
+            if i.data.get('sensor_user_8', 0.0) is not None:
+                camera_sqm_mag_list.append(i.data.get('sensor_user_8', 0.0))
+            if i.data.get('sensor_user_9', 0.0) is not None:
+                camera_sqm_adu_list.append(i.data.get('sensor_user_9', 0.0))
+            if i.data.get('sensor_user_7', 0.0) is not None:
+                device_sqm_mag_list.append(i.data.get('sensor_user_7', 0.0))
 
 
         try:
@@ -3564,7 +3567,7 @@ class SensorPanelView(TemplateView):
             value = image_data.get(key, 0.0)
 
             default_label = f'User Slot {i}'
-            if show_all or i < 10 or label != default_label or abs(value) > 0.0:
+            if show_all or i < 10 or label != default_label or abs(value or 0.0) > 0.0:
                 user_rows.append({
                     'slot': key,
                     'index': i,

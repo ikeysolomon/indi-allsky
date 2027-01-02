@@ -236,7 +236,9 @@ def get_latest_sensors_payload(config: Dict[str, Any] = None) -> Dict[str, Any]:
             if 'windspeed_display' in data:
                 effective_config['WINDSPEED_DISPLAY'] = data['windspeed_display']
 
-            sensor_user = [float(data.get(f'sensor_user_{i}', 0.0)) for i in range(60)]
+            # a faulted sensor is stored as None; keep it so the payload stays valid JSON
+            sensor_user = [data.get(f'sensor_user_{i}', 0.0) for i in range(60)]
+            sensor_user = [None if v is None else float(v) for v in sensor_user]
             sensor_temp = [float(data.get(f'sensor_temp_{i}', 0.0)) for i in range(60)]
     except Exception as e:
         logger.error("Error querying latest sensor image data: %s", e)

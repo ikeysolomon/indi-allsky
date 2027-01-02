@@ -1010,7 +1010,7 @@ def saved_chart_worker():
                  'chart_configuration': chart_configuration, 'chart_definitions': chart_definitions,
                  'BUILTIN_CHARTS': BUILTIN_CHARTS,
                  'render_saved_charts': renderer,
-                 'cv2': cv2, 'errno': errno, 'fcntl': fcntl, 'tempfile': tempfile, 'shutil': shutil,
+                 'cv2': cv2, 'errno': errno, 'fcntl': fcntl, 'math': math, 'tempfile': tempfile, 'shutil': shutil,
                  'os': __import__('os'), 'Path': Path, 'Image': Image}
     tree = ast.parse((ROOT / 'indi_allsky/image.py').read_text(encoding='utf-8'))
     owner = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == 'ImageWorker')

@@ -168,14 +168,19 @@ def runtime(monkeypatch, tmp_path):
     finally:
         for client in clients:
             client.clearMoonComposite()
-        while True:
-            try:
-                job = image_q.get(timeout=0.05)
-            except queue.Empty:
-                break
-            Path(job['filename']).unlink(missing_ok=True)
-            if job.get('moon_composite'):
-                Path(job['moon_composite']['filename']).unlink(missing_ok=True)
+        # Drain every queue before joining its feeder thread.  Joining a
+        # multiprocessing.Queue with unread data can block while its feeder
+        # waits for pipe space, leaving the pytest worker stuck in teardown.
+        for image_queue in queues:
+            while True:
+                try:
+                    job = image_queue.get(timeout=0.05)
+                except queue.Empty:
+                    break
+                if image_queue is image_q:
+                    Path(job['filename']).unlink(missing_ok=True)
+                    if job.get('moon_composite'):
+                        Path(job['moon_composite']['filename']).unlink(missing_ok=True)
         for image_queue in queues:
             image_queue.close()
             image_queue.join_thread()
